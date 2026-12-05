@@ -6,6 +6,11 @@ Complete version history for HomeKitLink Siri.
 
 ---
 
+## 0.8.72 — 2026-12-06
+
+### 🐛 Fix
+- **Camera live view: "can only be viewed by one device at a time"**: a viewer that went away without stopping its live view (phone asleep, out of range or Wi-Fi off, app killed), locally or through a Home hub, left the stream running and the camera in use. While watching, the viewer (or the hub relaying for it) sends reports every few seconds to the camera's audio port: the audio proxy (cameras with audio) or the plugin (cameras without) now listens, and after 30 s with none the live view is ended ("viewer … stopped responding, ending its live view") and the camera is free again. As homebridge-camera-ffmpeg does
+
 ## 0.8.71 — 2026-11-28
 
 ### ✨ New

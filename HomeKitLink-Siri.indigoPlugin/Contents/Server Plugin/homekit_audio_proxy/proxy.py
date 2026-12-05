@@ -7,7 +7,7 @@ import logging
 import os
 import sys
 
-from ._worker import SRTP_OPUS_CLOCK_RATE
+from ._worker import SRTP_OPUS_CLOCK_RATE, VIEWER_GONE_EXIT
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -48,6 +48,11 @@ class AudioProxy:
         self._process: asyncio.subprocess.Process | None = None
         self._stderr_task: asyncio.Task[None] | None = None
         self.local_port: int = 0
+
+    @property
+    def viewer_gone(self) -> bool:
+        """True once the proxy has exited because the viewer stopped sending reports."""
+        return self._process is not None and self._process.returncode == VIEWER_GONE_EXIT
 
     async def async_start(self) -> None:
         """Start the proxy subprocess."""

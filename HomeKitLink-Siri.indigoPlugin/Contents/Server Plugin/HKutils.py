@@ -2,6 +2,7 @@ from typing import Any
 import math
 import colorsys
 import socket
+import time
 import os
 import asyncio
 from typing import Callable, Optional
@@ -482,3 +483,48 @@ class RepeatedViews:
             if length >= self.SHORT:
                 return logging.INFO   ## a real view: its end is always logged, even if its start went to debug
         return logging.DEBUG if quiet else logging.INFO
+
+## ---------------------------------------------------------------------------------------------------------------
+## Live view keep-alive. While watching, the viewer (or the Home hub relaying for it) sends RTCP receiver reports
+## about twice a second. A viewer that goes away without stopping the stream (asleep, out of range, app killed)
+## leaves it running and the camera busy ("can only be viewed by one device at a time"). With audio, the audio
+## proxy hears the audio reports (homekit_audio_proxy, VIEWER_IDLE_SECONDS). Without audio nothing uses the audio
+## port HomeKit gave us, so listen there instead.
+## ---------------------------------------------------------------------------------------------------------------
+VIEWER_IDLE_SECONDS = 30.0
+
+class ViewerWatch(asyncio.DatagramProtocol):
+    def __init__(self, address):
+        self.address = str(address)
+        self.last = time.monotonic()
+        self.packets = 0
+        self.transport = None
+
+    def connection_made(self, transport):
+        self.transport = transport
+
+    def datagram_received(self, data, addr):
+        if addr and addr[0] == self.address:
+            self.last = time.monotonic()
+            self.packets += 1
+
+    @property
+    def viewer_gone(self) -> bool:
+        return time.monotonic() - self.last > VIEWER_IDLE_SECONDS
+
+    def close(self):
+        if self.transport is not None:
+            self.transport.close()
+            self.transport = None
+
+async def start_viewer_watch(address, port):
+    """Listen for a live view's reports on its (unused) audio port. None if the port can't be used."""
+    if not port:
+        return None
+    try:
+        host = "::" if ":" in str(address) else "0.0.0.0"
+        _, watch = await asyncio.get_running_loop().create_datagram_endpoint(lambda: ViewerWatch(address), local_addr=(host, int(port)))
+        return watch
+    except OSError as err:
+        logging.getLogger("Plugin.HomeKitSpawn").debug("Live view keep-alive: port %s not available (%s)", port, err)
+        return None

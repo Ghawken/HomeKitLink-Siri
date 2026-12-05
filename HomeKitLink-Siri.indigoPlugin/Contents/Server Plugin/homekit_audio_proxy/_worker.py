@@ -44,6 +44,12 @@ _UDP_MAX_READ = 2048
 _TALKBACK_PAYLOAD_TYPE = 96          # what FFmpeg uses for Opus; Protect accepts it
 _TALKBACK_RETRY_SECONDS = 2.0
 _TALKBACK_IDLE_SECONDS = 3.0         # a gap this long means a new "talk"
+# Keep-alive: while watching, the viewer (or the Home hub relaying for it) sends RTCP receiver
+# reports to this socket about twice a second. None for this long means it has gone (asleep, out of
+# range, app killed) without stopping the stream: exit with VIEWER_GONE_EXIT so the plugin ends the
+# live view (as homebridge-camera-ffmpeg does, 30 s).
+VIEWER_IDLE_SECONDS = 30.0
+VIEWER_GONE_EXIT = 3
 # Echo suppression: while the Home app user is speaking, a doorbell's microphone
 # picks their voice back up from its own speaker. Opus packets carrying speech are
 # much bigger than near-silent ones, so packet size is a cheap voice detector.
@@ -318,27 +324,33 @@ def run_proxy(
     packets_forwarded = 0
     allowed_sender: tuple[str, int] | None = None
     allowed_rtcp_sender: tuple[str, int] | None = None
-    watch = [recv_sock, send_sock] if talk else [recv_sock]
+    watch = [recv_sock, send_sock]
+    viewer_seen = time.monotonic()   # start-up counts as seen: the first reports follow within a second
     try:
         while True:
             readable, _, _ = select.select(watch, [], [], _RECV_TIMEOUT_SECONDS)
+            if time.monotonic() - viewer_seen > VIEWER_IDLE_SECONDS:
+                _log("DEBUG", f"Audio proxy: nothing from viewer {dest_addr} for {VIEWER_IDLE_SECONDS:.0f} s")
+                return VIEWER_GONE_EXIT
             if not readable:
                 # Check if parent process is still alive to avoid orphaning
                 if os.getppid() != parent_pid:
                     break
                 continue
 
-            if talk and send_sock in readable:
+            if send_sock in readable:
                 try:
                     data, sender = send_sock.recvfrom(_UDP_MAX_READ)
                 except OSError:
                     data, sender = b"", None
-                # Only accept audio from the HomeKit client (or Home hub) of this stream
+                # Only accept packets from the HomeKit client (or Home hub) of this stream
                 if data and sender and sender[0] == dest_addr:
-                    try:
-                        talk.handle(data)
-                    except Exception:
-                        traceback.print_exc(file=sys.stderr)
+                    viewer_seen = time.monotonic()
+                    if talk:
+                        try:
+                            talk.handle(data)
+                        except Exception:
+                            traceback.print_exc(file=sys.stderr)
 
             if recv_sock not in readable:
                 continue

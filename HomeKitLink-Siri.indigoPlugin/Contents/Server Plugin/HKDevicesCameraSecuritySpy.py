@@ -12,6 +12,7 @@ from HKutils import pid_is_alive
 import HKCameraControl
 from HKutils import SimpleIntervalScheduler
 from HKutils import RepeatedViews
+from HKutils import start_viewer_watch
 from HKutils import live_tuning, tune_live_video, presumed_upgrade
 import time as t
 import datetime
@@ -676,6 +677,8 @@ class SecuritySpyCamera(HomeAccessory, PyhapCamera):
             session_info["stream"] = stream
             session_info[FFMPEG_PID] = stream.process.pid
             session_info[AUDIO_PROXY] = audio_proxy
+            if audio_proxy is None:   ## no audio: listen for the viewer's reports on its audio port (keep-alive)
+                session_info["viewer_watch"] = await start_viewer_watch(session_info.get("address"), session_info.get("a_port"))
             stderr_reader = await stream.get_reader(source=FFMPEG_STDERR)
 
             async def watch_session():
@@ -763,7 +766,7 @@ class SecuritySpyCamera(HomeAccessory, PyhapCamera):
         if pid_is_alive(ffmpeg_pid):
             if self.plugin.debug7:
                 _LOGGER.debug(f"_async_ffmpeg_watch, PID {ffmpeg_pid} appears alive.  Returning.")
-            return True
+            return not self._viewer_gone(session_id)
 
         _LOGGER.warning("Streaming process ended unexpectedly - PID %d", ffmpeg_pid)
         if FFMPEG_WATCHER in self.sessions[session_id]:
@@ -773,6 +776,30 @@ class SecuritySpyCamera(HomeAccessory, PyhapCamera):
         if session_id in self.sessions and "stream_idx" in self.sessions[session_id]:
             self.set_streaming_available(self.sessions[session_id]["stream_idx"])
         return False
+
+    def _viewer_gone(self, session_id: str) -> bool:
+        """The audio proxy (or, without audio, the viewer watch) notes when the viewer's reports stop (asleep, out of range,
+        app killed without a stop).
+        Home never stops that live view, and the camera stays in use: end it. Ended from a task of its own, as
+        stopping the stream also stops this watcher."""
+        session_info = self.sessions.get(session_id, {})
+        if session_info.get("_viewer_gone"):
+            return True
+        proxy = session_info.get(AUDIO_PROXY) or session_info.get("viewer_watch")
+        if proxy is None or not getattr(proxy, "viewer_gone", False):
+            return False
+        session_info["_viewer_gone"] = asyncio.create_task(self._end_gone_view(session_info))
+        return True
+
+    async def _end_gone_view(self, session_info: dict) -> None:
+        session_id = session_info["id"]
+        _LOGGER.info("[%s] %s: viewer %s stopped responding, ending its live view", session_id, self.display_name, session_info.get("address"))
+        try:
+            await self.stop_stream(session_info)
+        except Exception:
+            _LOGGER.debug("[%s] Stopping the live view failed", session_id, exc_info=True)
+        self.sessions.pop(session_id, None)
+        self.set_streaming_available(session_info["stream_idx"])
 
     def _async_stop_ffmpeg_watch(self, session_id: str) -> None:
         """Cleanup a streaming session after stopping."""
@@ -799,6 +826,9 @@ class SecuritySpyCamera(HomeAccessory, PyhapCamera):
         session_id = session_info["id"]
         if proxy := session_info.pop(AUDIO_PROXY, None):
             await proxy.async_stop()
+        if watch := session_info.pop("viewer_watch", None):
+            _LOGGER.debug("[%s] Viewer reports (keep-alive) on the audio port: %d", session_id, watch.packets)
+            watch.close()
         if not (stream := session_info.get("stream")):
             ## Still starting: tell start_stream to shut down what it launches
             session_info["_stop_requested"] = True
