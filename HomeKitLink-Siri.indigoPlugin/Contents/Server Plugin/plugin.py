@@ -1324,7 +1324,9 @@ class Plugin(indigo.PluginBase):
         few degrees), so they're applied when a target is set instead (see _hc_clamp)."""
         return {"display_units": 1 if dev.pluginProps.get("HomeKit_tempSelector", False) else 0,
                 "heat": bool(getattr(dev, "supportsHeatSetpoint", True)),
-                "cool": bool(getattr(dev, "supportsCoolSetpoint", True))}
+                "cool": bool(getattr(dev, "supportsCoolSetpoint", True)),
+                "no_auto": bool(dev.pluginProps.get("HomeKit_noAuto", False)),
+                "temp_step": HKutils.temp_step(dev.pluginProps)}
 
     def _hc_clamp(self, dev, char, value):
         """A new target, kept within the device's current Min/Max setpoint states if it has them."""
@@ -3097,7 +3099,10 @@ class Plugin(indigo.PluginBase):
                     homekitModeWished = listHvacModes.get(newmode, 0)
                     if getattr(self.device_list_internal[checkindex]["accessory"], "heat_only", False):
                         homekitModeWished = 1 if homekitModeWished else 0   ## heat-only: anything but Off shows as Heat
-                    self.device_list_internal[checkindex]["accessory"].char_target_heat_cool.set_value(homekitModeWished)
+                    if homekitModeWished == 3 and getattr(self.device_list_internal[checkindex]["accessory"], "no_auto", False):
+                        pass   ## no Auto mode in HomeKit: keep showing the last mode
+                    else:
+                        self.device_list_internal[checkindex]["accessory"].char_target_heat_cool.set_value(homekitModeWished)
 
                     ## Mode has been changed need to update target and range for HomeKit
                     if 'setpointCool' in updated_device.states:
@@ -3664,6 +3669,21 @@ class Plugin(indigo.PluginBase):
                     ## Heat-only: Siri still asks for Auto (or Cool) when changing the temperature. Treat it as Heat (as HA does).
                     valuetoSet["TargetHeatingCoolingState"] = 1
                     accessoryself.char_target_heat_cool.set_value(1)
+                if getattr(accessoryself, "no_auto", False) and valuetoSet.get("TargetHeatingCoolingState") == 3:
+                    ## No Auto mode: Siri still asks for Auto (e.g. "turn on"). Stay in Heat or Cool; if off, heat or
+                    ## cool by whether the room is below or above the target (as HA does).
+                    mode = getattr(indigodevice, "hvacMode", None)
+                    if mode in (indigo.kHvacMode.Heat, indigo.kHvacMode.ProgramHeat):
+                        wanted = 1
+                    elif mode in (indigo.kHvacMode.Cool, indigo.kHvacMode.ProgramCool):
+                        wanted = 2
+                    else:
+                        current = accessoryself.char_current_temp.value
+                        target = valuetoSet.get("TargetTemperature", accessoryself.char_target_temp.value)
+                        wanted = 2 if current > target else 1
+                    self.logger.info("{}: has no Auto mode - HomeKit's Auto set as {}".format(indigodevice.name, "Cool" if wanted == 2 else "Heat"))
+                    valuetoSet["TargetHeatingCoolingState"] = wanted
+                    accessoryself.char_target_heat_cool.set_value(wanted)
                 if hasattr(indigodevice, "hvacMode"):
                     currentMode = indigodevice.hvacMode
                     newMode = currentMode
@@ -4638,6 +4658,9 @@ class Plugin(indigo.PluginBase):
         except (TypeError, ValueError):
             chosen = False
         valuesDict["controlShow"] = chosen and valuesDict.get("deviceSubtype") in self._CAMERAS
+        ## Temperature steps: thermostats and air conditioners in Celsius only (Fahrenheit needs HomeKit's 0.1 steps)
+        valuesDict["tempStepShow"] = (valuesDict.get("deviceSubtype") in ("Thermostat", "HeaterCooler")
+                                         and str(valuesDict.get("tempSelector", False)).lower() != "true")
         return valuesDict
 
     def _clear_device_selection(self, valuesDict):
@@ -4650,6 +4673,7 @@ class Plugin(indigo.PluginBase):
         valuesDict["showALL"] = False
         valuesDict["HomeKit_publishDevice_2"] = False
         valuesDict["controlShow"] = False
+        valuesDict["tempStepShow"] = False
         return valuesDict
 
     def list_search(self, valuesDict, *args, **kwargs):
@@ -5248,6 +5272,8 @@ class Plugin(indigo.PluginBase):
             values_dict["controlName"] = device.pluginProps.get("HomeKit_controlName", "")
             values_dict["tempSelector"] = device.pluginProps.get("HomeKit_tempSelector", False)
             values_dict["heatOnly"] = device.pluginProps.get("HomeKit_heatOnly", hasattr(device, "supportsCoolSetpoint") and not device.supportsCoolSetpoint)
+            values_dict["noAuto"] = device.pluginProps.get("HomeKit_noAuto", False)
+            values_dict["tempStep"] = device.pluginProps.get("HomeKit_tempStep", "default")
             values_dict["motionEnabled"] = device.pluginProps.get("HomeKit_motionEnabled", True)
             values_dict["inverseSelector"] = device.pluginProps.get("HomeKit_inverseSelector",False)
             values_dict["audioSelector"] = device.pluginProps.get("HomeKit_audioSelector", False)
@@ -5319,6 +5345,8 @@ class Plugin(indigo.PluginBase):
         "HomeKit_unifiStreamSize": ("UniFiProtectCamera",),
         "HomeKit_hcZoneOf": ("HeaterCooler",),
         "HomeKit_heatOnly": ("Thermostat",),
+        "HomeKit_noAuto": ("Thermostat", "HeaterCooler"),
+        "HomeKit_tempStep": ("Thermostat", "HeaterCooler"),
         "HomeKit_robotStart": ("Vacuum", "LawnMower"),
         "HomeKit_robotStop": ("Vacuum", "LawnMower"),
         "HomeKit_robotState": ("Vacuum", "LawnMower"),
@@ -5507,6 +5535,11 @@ class Plugin(indigo.PluginBase):
 
                 if values_dict.get("deviceSubtype") == "Thermostat":
                     device_props["HomeKit_heatOnly"] = bool(values_dict.get("heatOnly", False))
+
+                if values_dict.get("deviceSubtype") in ("Thermostat", "HeaterCooler"):
+                    device_props["HomeKit_noAuto"] = bool(values_dict.get("noAuto", False))
+                    step = str(values_dict.get("tempStep", "default") or "default")
+                    device_props["HomeKit_tempStep"] = step if step in HKutils.TEMP_STEPS and not device_props.get("HomeKit_tempSelector", False) else "default"
 
                 if values_dict.get("deviceSubtype") == "HeaterCooler":
                     device_props["HomeKit_hcZoneOf"] = str(values_dict.get("hcZoneOf", "none") or "none")

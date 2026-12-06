@@ -6,6 +6,12 @@ Complete version history for HomeKitLink Siri.
 
 ---
 
+## 0.8.74 — 2026-12-07
+
+### ✨ New
+- **No Auto mode** option for Thermostat and HeaterCooler: for units with Heat and Cool but no Auto mode (e.g. reverse cycle air conditioners), where choosing Auto in the Home app silently did nothing. The Home app offers Off, Heat and Cool only; Siri's Auto request keeps Heat or Cool, or turns an off thermostat on in Heat or Cool by whether the room is below or above the target (as Home Assistant does)
+- **Temperature steps** option for Thermostat and HeaterCooler (Celsius only, shown when Fahrenheit isn't ticked): Default, 0.5° or 1°. With 0.5° or 1° every target (Home app, Siri, automations, other HomeKit apps) is rounded to that step, for units that only take half or whole degrees; by default the Home app moves in 0.5° but others can set any tenth
+
 ## 0.8.73 — 2026-12-06
 
 ### 🐛 Fix

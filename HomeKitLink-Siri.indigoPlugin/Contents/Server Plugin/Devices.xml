@@ -106,6 +106,7 @@ The plugin will decide which is possible aiming for 3, then 2, then 1.  If a sim
 			<Field id="tempSelector" type="checkbox" tooltip="Enabling will select Fahrenheit." enabledBindingId="HomeKit_publishDevice_2" alignWithControl="true" alwaysUseInDialogHeightCalc="true" visibleBindingId="deviceSubtype" visibleBindingValue="Thermostat,TemperatureSensor,HeaterCooler">
 				<Label/>
 				<Description>Enable to Select Fahrenheit</Description>
+				<CallbackMethod>subtype_callback</CallbackMethod>
 			</Field>
 			<Field id="tempSelectorlabel" type="label"  fontSize="small" enabledBindingId="HomeKit_publishDevice_2" alignWithControl="true" visibleBindingId="deviceSubtype" visibleBindingValue="Thermostat,TemperatureSensor,HeaterCooler" alwaysUseInDialogHeightCalc="true">
 				<Label>Unchecked = Celsius, enable to select Fahrenheit.</Label>
@@ -116,6 +117,27 @@ The plugin will decide which is possible aiming for 3, then 2, then 1.  If a sim
 			</Field>
 			<Field id="heatOnlyLabel" type="label" fontSize="small" fontColor="darkgray" alignWithControl="true" alwaysUseInDialogHeightCalc="true" visibleBindingId="deviceSubtype" visibleBindingValue="Thermostat">
 				<Label>For thermostats that only heat (e.g. floor heating): the Home app offers only Off and Heat, with no Auto range, so asking Siri to change the temperature just changes the target. Ticked already for thermostats that have no cool setpoint.</Label>
+			</Field>
+			<Field id="noAuto" type="checkbox" defaultValue="false" enabledBindingId="HomeKit_publishDevice_2" alignWithControl="true" alwaysUseInDialogHeightCalc="true" visibleBindingId="deviceSubtype" visibleBindingValue="Thermostat,HeaterCooler">
+				<Label/>
+				<Description>No Auto mode</Description>
+			</Field>
+			<Field id="noAutoLabel" type="label" fontSize="small" fontColor="darkgray" alignWithControl="true" alwaysUseInDialogHeightCalc="true" visibleBindingId="deviceSubtype" visibleBindingValue="Thermostat,HeaterCooler">
+				<Label>For units with Heat and Cool but no Auto (heat-cool) mode, e.g. many reverse cycle air conditioners: the Home app doesn't offer Auto. If Siri asks a thermostat for Auto, it stays in Heat or Cool, or if off is turned on in Heat or Cool by whether the room is below or above the target.</Label>
+			</Field>
+			<Field id="tempStepShow" type="checkbox" defaultValue="false" hidden="true">
+				<Label/>
+			</Field>
+			<Field id="tempStep" type="menu" defaultValue="default" enabledBindingId="HomeKit_publishDevice_2" alwaysUseInDialogHeightCalc="true" visibleBindingId="tempStepShow" visibleBindingValue="true">
+				<Label>Temperature steps:</Label>
+				<List>
+					<Option value="default">Default (0.5° in the Home app)</Option>
+					<Option value="0.5">0.5°</Option>
+					<Option value="1">1° (whole degrees)</Option>
+				</List>
+			</Field>
+			<Field id="tempStepLabel" type="label" fontSize="small" fontColor="darkgray" alignWithControl="true" alwaysUseInDialogHeightCalc="true" visibleBindingId="tempStepShow" visibleBindingValue="true">
+				<Label>Celsius only. Default: the Home app moves in 0.5° steps, but Siri, automations and other HomeKit apps can set any tenth (e.g. 22.3). 0.5° or 1°: every target is rounded to that step, for units that only take half or whole degrees; the unit's own targets show rounded too.</Label>
 			</Field>
 			<Field id="motionEnabled" type="checkbox" tooltip="Enabling will enable camera motion." enabledBindingId="HomeKit_publishDevice_2" alignWithControl="true" alwaysUseInDialogHeightCalc="true" visibleBindingId="deviceSubtype" visibleBindingValue="BlueIrisCamera,SecuritySpyCamera,UniFiProtectCamera">
 				<Label/>

@@ -96,6 +96,10 @@ class Thermostat(HomeAccessory):
             indigodevice = indigo.devices[indigodeviceid]
             ## Heat-only (e.g. floor heating): Off and Heat only, no Auto range, so Siri just changes the target
             self.heat_only = bool(indigodevice.pluginProps.get("HomeKit_heatOnly", False))
+            ## No Auto mode (e.g. a reverse cycle AC): Off, Heat and Cool only
+            self.no_auto = not self.heat_only and bool(indigodevice.pluginProps.get("HomeKit_noAuto", False))
+            ## Temperature steps: targets in 0.5 or 1 degree steps (Celsius only)
+            temp_props = HKutils.temp_step(indigodevice.pluginProps)
 
             ## get temperature unit we are using
             tempSelector = indigodevice.pluginProps.get("HomeKit_tempSelector", False)  ## True if F
@@ -137,6 +141,10 @@ class Thermostat(HomeAccessory):
                 self.char_current_heat_cool = serv_thermostat.configure_char( 'CurrentHeatingCoolingState', value= 0, valid_values={"Off": 0, "Heat": 1}, getter_callback=self.get_currentState )
                 self.char_target_heat_cool = serv_thermostat.configure_char( "TargetHeatingCoolingState", value= 0, valid_values={"Off": 0, "Heat": 1}, getter_callback = self.get_targetState )
                 self.char_target_heat_cool.allow_invalid_client_values = True   ## Siri sends Auto anyway: the plugin treats it as Heat (as HA does)
+            elif self.no_auto:
+                self.char_current_heat_cool = serv_thermostat.configure_char( 'CurrentHeatingCoolingState', value= 0, getter_callback=self.get_currentState )
+                self.char_target_heat_cool = serv_thermostat.configure_char( "TargetHeatingCoolingState", value= 0, valid_values={"Off": 0, "Heat": 1, "Cool": 2}, getter_callback = self.get_targetState )
+                self.char_target_heat_cool.allow_invalid_client_values = True   ## Siri sends Auto anyway: the plugin picks Heat or Cool (as HA does)
             else:
                 self.char_current_heat_cool = serv_thermostat.configure_char( 'CurrentHeatingCoolingState', value= 0, getter_callback=self.get_currentState )
                 self.char_target_heat_cool = serv_thermostat.configure_char( "TargetHeatingCoolingState", value= 0, getter_callback = self.get_targetState )
@@ -173,7 +181,7 @@ class Thermostat(HomeAccessory):
                 # We do not set PROP_MIN_STEP here and instead use the HomeKit
                 # default of 0.1 in order to have enough precision to convert
                 # temperature units and avoid setting to 73F will result in 74F
-                properties={PROP_MIN_VALUE: hc_min_temp, PROP_MAX_VALUE: hc_max_temp},
+                properties={PROP_MIN_VALUE: hc_min_temp, PROP_MAX_VALUE: hc_max_temp, **temp_props},
                 getter_callback=self.get_target_temp
             )
             # Display units characteristic
@@ -209,7 +217,7 @@ class Thermostat(HomeAccessory):
                     # We do not set PROP_MIN_STEP here and instead use the HomeKit
                     # default of 0.1 in order to have enough precision to convert
                     # temperature units and avoid setting to 73F will result in 74F
-                    properties={PROP_MIN_VALUE: hc_min_temp, PROP_MAX_VALUE: hc_max_temp},
+                    properties={PROP_MIN_VALUE: hc_min_temp, PROP_MAX_VALUE: hc_max_temp, **temp_props},
                     getter_callback = self.get_cool_thresh_temp
                 )
             if CHAR_HEATING_THRESHOLD_TEMPERATURE in self.chars:
@@ -219,7 +227,7 @@ class Thermostat(HomeAccessory):
                     # We do not set PROP_MIN_STEP here and instead use the HomeKit
                     # default of 0.1 in order to have enough precision to convert
                     # temperature units and avoid setting to 73F will result in 74F
-                    properties={PROP_MIN_VALUE: hc_min_temp, PROP_MAX_VALUE: hc_max_temp},
+                    properties={PROP_MIN_VALUE: hc_min_temp, PROP_MAX_VALUE: hc_max_temp, **temp_props},
                     getter_callback = self.get_heat_thresh_temp
                 )
 
@@ -362,6 +370,8 @@ class Thermostat(HomeAccessory):
                 logger.debug("Target State:{}".format(value))
             if self.heat_only and value:
                 return 1   ## heat-only: Auto or Cool show as Heat
+            if self.no_auto and value == 3:
+                return self.char_target_heat_cool.value   ## no Auto mode: keep showing the last mode
             return value
         except:
             logger.exception("get target state exception")
@@ -414,8 +424,9 @@ class HeaterCooler(HomeAccessory):
         heat, cool = limits.get("heat", True), limits.get("cool", True)
         if not heat and not cool:
             heat = cool = True
+        step = limits.get("temp_step") or {}   ## Temperature steps: 0.5 or 1 degree (Celsius only)
         modes = {}
-        if heat and cool:
+        if heat and cool and not limits.get("no_auto"):
             modes["Auto"] = 0
         if heat:
             modes["Heat"] = 1
@@ -434,18 +445,20 @@ class HeaterCooler(HomeAccessory):
         self.chars = {
             "Active": serv.configure_char("Active", value=values.get("Active", 0)),
             "CurrentHeaterCoolerState": serv.configure_char("CurrentHeaterCoolerState", value=values.get("CurrentHeaterCoolerState", 0)),
-            "TargetHeaterCoolerState": serv.configure_char("TargetHeaterCoolerState", valid_values=modes),
+            "TargetHeaterCoolerState": serv.get_characteristic("TargetHeaterCoolerState"),
             "CurrentTemperature": serv.configure_char("CurrentTemperature", value=values.get("CurrentTemperature", 0)),
         }
-        self.chars["TargetHeaterCoolerState"].set_value(target, should_notify=False)
+        ## The mode first, then its modes: HomeKit's default (0, Auto) isn't one without Auto, and pyhap logs it as an error
+        self.chars["TargetHeaterCoolerState"].value = target
+        self.chars["TargetHeaterCoolerState"].override_properties(valid_values=modes)
         if cool:
             self.chars[CHAR_COOLING_THRESHOLD_TEMPERATURE] = serv.configure_char(
                 CHAR_COOLING_THRESHOLD_TEMPERATURE, value=values.get(CHAR_COOLING_THRESHOLD_TEMPERATURE, 24),
-                properties={PROP_MIN_VALUE: limits.get("cool_min", 10), PROP_MAX_VALUE: limits.get("cool_max", 35)})
+                properties={PROP_MIN_VALUE: limits.get("cool_min", 10), PROP_MAX_VALUE: limits.get("cool_max", 35), **step})
         if heat:
             self.chars[CHAR_HEATING_THRESHOLD_TEMPERATURE] = serv.configure_char(
                 CHAR_HEATING_THRESHOLD_TEMPERATURE, value=values.get(CHAR_HEATING_THRESHOLD_TEMPERATURE, 20),
-                properties={PROP_MIN_VALUE: limits.get("heat_min", 0), PROP_MAX_VALUE: limits.get("heat_max", 30)})
+                properties={PROP_MIN_VALUE: limits.get("heat_min", 0), PROP_MAX_VALUE: limits.get("heat_max", 30), **step})
         serv.configure_char("TemperatureDisplayUnits", value=limits.get("display_units", 0))
         serv.setter_callback = self._set_chars
 

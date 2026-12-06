@@ -140,6 +140,15 @@ For thermostats that can only heat, such as floor heating (e.g. Heatit TF021) or
 - A thermostat in Auto or a program mode in Indigo shows as Heat; cooling shows as idle.
 - Saving restarts the bridge and the Home app updates the tile; nothing else changes.
 
+### No Auto mode and Temperature steps (v0.8.74+)
+
+Two options in the bridge settings for **Thermostat** and **HeaterCooler**, for units such as reverse cycle air conditioners:
+
+- **No Auto mode**: for units with Heat and Cool but no Auto (heat-cool) mode. Indigo doesn't say which modes a thermostat has, so the Home app offered Auto, and choosing it did nothing. With this ticked the Home app offers only Off, Heat and Cool. Siri still asks a thermostat for Auto behind the scenes (e.g. "turn on the air conditioner"): one that's heating or cooling keeps its mode, and one that's off turns on in Heat or Cool by whether the room is below or above the target (as Home Assistant does).
+- **Temperature steps** (Celsius only, shown when Fahrenheit isn't ticked): **Default**, **0.5°** or **1°**. By default the Home app's slider moves in 0.5° steps, but Siri, automations and other HomeKit apps (e.g. Eve) can set any tenth, such as 22.3. With 0.5° or 1° every target is rounded to that step (22.3 becomes 22.5, or 22), for units that only take half or whole degrees; the Home app's slider moves in that step, and the unit's own targets show rounded too. Fahrenheit keeps HomeKit's fine steps, which converting needs (otherwise 73°F would become 74°F).
+
+Saving restarts the bridge and the Home app updates the tile; nothing else changes.
+
 > Some fine-tuning may still be needed for complex multi-zone setups.
 
 ### Heater-Cooler (v0.8.29+)

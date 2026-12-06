@@ -120,6 +120,16 @@ def temperature_to_homekit(temperature: float | int, unit: str) -> float:
     """Convert temperature to Celsius for HomeKit."""
     return round(convert(temperature, unit, TEMP_CELSIUS), 1)
 
+TEMP_STEPS = ("0.5", "1")
+
+def temp_step(props) -> dict:
+    """A thermostat or air conditioner's Temperature steps (0.5 or 1 degree), as HomeKit properties; {} for the
+    default. Celsius only: Fahrenheit needs HomeKit's 0.1 steps (otherwise 73F becomes 74F)."""
+    step = str(props.get("HomeKit_tempStep", "default"))
+    if step not in TEMP_STEPS or props.get("HomeKit_tempSelector", False):
+        return {}
+    return {"minStep": float(step)}
+
 def fahrenheit_to_celsius(fahrenheit: float, interval: bool = False) -> float:
     """Convert a temperature in Fahrenheit to Celsius."""
     if interval:
