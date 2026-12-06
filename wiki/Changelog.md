@@ -6,6 +6,12 @@ Complete version history for HomeKitLink Siri.
 
 ---
 
+## 0.8.73 — 2026-12-06
+
+### 🐛 Fix
+- **Two-way audio**: every kind of report (RTCP) a phone sends is ignored, not only the common ones, so a feedback report is no longer taken for talk audio (a false "Home app audio … failed to decrypt" warning)
+- **mDNS (HAP-python #580)**: a bridge waits for its announcement, update and goodbye broadcasts to finish, so a stopping bridge says goodbye before it closes
+
 ## 0.8.72 — 2026-12-06
 
 ### 🐛 Fix

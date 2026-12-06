@@ -180,7 +180,7 @@ class _Talkback:
     def handle(self, data: bytes) -> None:
         if len(data) < _MIN_RTP_HEADER_SIZE or (data[0] >> 6) != 2:
             return
-        if 200 <= data[1] <= 204:          # SRTCP from the client - ignore
+        if 192 <= data[1] <= 223:          # SRTCP from the client (any RTCP type, RFC 5761) - ignore
             return
         self._received += 1
         rtp = self._decrypt.decrypt(data)

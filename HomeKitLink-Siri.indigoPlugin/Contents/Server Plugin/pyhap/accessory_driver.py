@@ -457,9 +457,10 @@ class AccessoryDriver:
             logger.debug(f"mDNS using joint async ZeroConf Server {self.advertiser=}")
 
 
-        await self.advertiser.async_register_service(
+        ## upstream #580: the call returns the broadcast task - wait for it too
+        await (await self.advertiser.async_register_service(
             self.mdns_service_info, cooperating_responders=True
-        )
+        ))
 
         # Print accessory setup message
         if not self.state.paired:
@@ -482,7 +483,7 @@ class AccessoryDriver:
         HAPServerHandler.bridge_changed = time.monotonic()
         logger.debug("Stopping HAP server and event sending")
         logger.debug("Stopping mDNS advertising for %s", self.accessory.display_name)
-        await self.advertiser.async_unregister_service(self.mdns_service_info)
+        await (await self.advertiser.async_unregister_service(self.mdns_service_info))   ## goodbye sent before closing (#580)
         await self.advertiser.async_close()
 
         self.aio_stop_event.set()
@@ -679,8 +680,13 @@ class AccessoryDriver:
             self.accessory, self.state, self.zeroconf_server
         )
         util.async_create_background_task(
-            self.advertiser.async_update_service(self.mdns_service_info)
+            self._async_update_service(self.advertiser, self.mdns_service_info)
         )
+
+    @staticmethod
+    async def _async_update_service(advertiser, info):
+        """Update the mDNS service and wait for its broadcast to finish (upstream #580)."""
+        await (await advertiser.async_update_service(info))
 
     @callback
     def async_persist(self):
