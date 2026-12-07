@@ -110,7 +110,7 @@ The Home app's **Adaptive Lighting** for Indigo lights: their colour temperature
 4. Save. The bridges of the lights in HomeKit restart.
 5. In the **Home app**, open one of those lights → its settings → turn on **Adaptive Lighting** (Home's setup screen offers it for all of them at once).
 
-The log confirms it: `Hue Lamp Upstairs Shelf: Adaptive Lighting turned on by Home: 41 points, 1963-2877 K, …`. Home renews the schedule about once a day.
+The log confirms it: `Hue Lamp Upstairs Shelf: Adaptive Lighting turned on by Home: 41 points, 1963-2877 K, …`. Home's schedule covers 24 hours and the home hub renews it about once a day (`… renewed by Home`). If it isn't renewed (hub off), the last one is repeated by time of day until it is.
 
 ### How it works
 
@@ -118,9 +118,9 @@ The log confirms it: `Hue Lamp Upstairs Shelf: Adaptive Lighting turned on by Ho
 - **Lights not in HomeKit** follow Home's schedule while a light in HomeKit in the device has it on, and stop when it's off there.
 - Only lights that are **on** are changed; a light turned on gets the current colour temperature at once. Every minute, a light is sent a new colour temperature when it has moved by the **Minimum change** (50 K), so a Z-Wave or Zigbee network isn't flooded. These commands aren't logged in the Indigo log (see Debug 13).
 - **Dimming** doesn't pause a light: it follows Home's brightness adjustment (warmer when dimmer), sent 1.5 s after the last change.
-- **A colour chosen elsewhere** (Indigo, a Hue app or switch, a scene) **pauses** that light until it's next turned off. A colour chosen in the Home app turns Home's switch off for that light, as with any Adaptive Lighting bulb.
+- **A colour chosen elsewhere** (Indigo, a Hue app or switch, a scene, or a light turned on straight into a colour) **pauses** that light until it's next turned off. A colour chosen in the Home app turns Home's switch off for that light, as with any Adaptive Lighting bulb.
 - **A colour temperature changed by hand** pauses it the same way, unless **Save a manual colour temperature change as the light's offset** is ticked (below).
-- **Warm/cool white lights** (two white channels): a colour temperature is sent as a mix of their warm (`whiteLevel`) and cool (`whiteLevel2`) whites. They can't show Home's switch, so they follow as lights not in HomeKit.
+- **Warm/cool white lights** (two white channels): a colour temperature is sent as a mix of their warm (`whiteLevel`) and cool (`whiteLevel2`) whites, the stronger at 100; the light's own brightness dims it. They can't show Home's switch, so they follow as lights not in HomeKit.
 
 ### Settings
 

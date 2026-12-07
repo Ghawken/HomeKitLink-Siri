@@ -239,6 +239,10 @@ def curve_mired(tr, brightness, now=None):
     """The schedule's colour temperature (mired) now, for a brightness (%), or None past its end."""
     curve = tr["curve"]
     elapsed = (now if now is not None else time.time()) * 1000 - tr["offset_ms"] - tr["start_ms"]
+    total = sum(e["offset"] + (e.get("dur") or 0) for e in curve)
+    if elapsed > total:   ## Home hasn't renewed it: repeat it by time of day (whole days back)
+        day = 86400000
+        elapsed -= day * -(-(elapsed - total) // day)
     offset = max(elapsed, curve[0]["offset"])
     lower_offset = 0
     for n in range(len(curve) - 1):
@@ -317,7 +321,7 @@ def startup_summary(pref_folder):
     for d in lights:
         try:
             with open(os.path.join(pref_folder, "adaptive", "{}.json".format(d.id))) as f:
-                schedules += curve_end(json.load(f)) > time.time()
+                schedules += 1
         except Exception:
             pass
     shifts = ["{} {:+d} K".format(dev.name, AdaptiveLighting.settings(dev)["shift"]) for dev in devices
@@ -589,12 +593,10 @@ class AdaptiveLighting:
         try:
             with open(self._path(light_id)) as f:
                 tr = json.load(f)
-            if curve_end(tr) > time.time():
-                _dbg("%s: schedule from %s kept across the restart", self._name(light_id),
-                     datetime.datetime.fromtimestamp(tr["received"]).strftime("%Y-%m-%d %H:%M"))
-                return tr
-            _dbg("%s: saved schedule had ended", self._name(light_id))
-            return None
+            _dbg("%s: schedule from %s kept across the restart%s", self._name(light_id),
+                 datetime.datetime.fromtimestamp(tr["received"]).strftime("%Y-%m-%d %H:%M"),
+                 "" if curve_end(tr) > time.time() else " (ended: repeated by time of day until Home renews it)")
+            return tr
         except FileNotFoundError:
             return None
         except Exception:
@@ -635,7 +637,7 @@ class AdaptiveLighting:
         it: with none on in Home, they stop too."""
         for light_id in self.device_lights(dev):
             hook = self.hooks.get(light_id)
-            if hook is not None and hook.transition and curve_end(hook.transition) > time.time():
+            if hook is not None and hook.transition:
                 return hook.transition
         return None
 
@@ -652,7 +654,7 @@ class AdaptiveLighting:
         """The schedule a light follows now: its own Home switch if in HomeKit, else Home's (or None)."""
         hook = self.hooks.get(light_id)
         if hook is not None:
-            return hook.transition if hook.transition and curve_end(hook.transition) > time.time() else None
+            return hook.transition
         return self._home_schedule(dev)
 
     def _light_kelvin(self, light, s):
@@ -665,13 +667,14 @@ class AdaptiveLighting:
         return int(round(s["two_warm"] + (s["two_cool"] - s["two_warm"]) * cool / (warm + cool)))
 
     @staticmethod
-    def _two_white(k, s, brightness):
+    def _two_white(k, s):
         """Warm and cool white levels for K on a light with two white channels (whiteLevel warm, whiteLevel2 cool),
-        the stronger at the light's brightness."""
+        the stronger at 100. Their brightness is the light's own (Aeotec: a master level over the channel levels),
+        so dimming never changes the mix."""
         span = max(1, s["two_cool"] - s["two_warm"])
         cool = max(0.0, min(1.0, (k - s["two_warm"]) / span))
         warm = 1.0 - cool
-        scale = brightness / max(warm, cool)
+        scale = 100.0 / max(warm, cool)
         return int(round(warm * scale)), int(round(cool * scale))
 
     def _send(self, light, k, s, why):
@@ -680,7 +683,7 @@ class AdaptiveLighting:
                 indigo.dimmer.setColorLevels(light.id, whiteTemperature=k, suppressLogging=True)
                 _dbg("%s: sent %d K (%s)", light.name, k, why)
             elif getattr(light, "supportsTwoWhiteLevels", False):
-                warm, cool = self._two_white(k, s, light.brightness or 100)
+                warm, cool = self._two_white(k, s)
                 if any((light.states.get(c) or 0) > 0 for c in ("redLevel", "greenLevel", "blueLevel")):
                     indigo.dimmer.setColorLevels(light.id, redLevel=0, greenLevel=0, blueLevel=0, whiteLevel=warm,
                                                  whiteLevel2=cool, suppressLogging=True)
@@ -718,7 +721,9 @@ class AdaptiveLighting:
                 quiet = only is not None and light_id not in only
                 hook = self.hooks.get(light_id)
                 if hook is not None:   ## in HomeKit: follows its own switch in Home
-                    tr = hook.transition if hook.transition and curve_end(hook.transition) > time.time() else None
+                    tr = hook.transition
+                    if tr is not None:
+                        self._check_renewal(hook)
                     if tr is None:
                         if not quiet:
                             _dbg("%s: Adaptive Lighting off in Home - not changed", light.name)
@@ -782,6 +787,15 @@ class AdaptiveLighting:
                     ", {} K".format(shown[1]) if shown else "")
             self._update_states(dev, states)
 
+    def _check_renewal(self, hook):
+        """Home renews a schedule about once a day, before it ends. If it hasn't, say so once (it's repeated)."""
+        tr = hook.transition
+        if curve_end(tr) <= time.time() and not tr.get("overdue_logged"):
+            tr["overdue_logged"] = True
+            logger.info("Adaptive Lighting: Home hasn't renewed the schedule for '{}' (ended {}) - repeating it by time of "
+                        "day until it does. Check the home hub is on.".format(
+                            hook.name, datetime.datetime.fromtimestamp(curve_end(tr)).strftime("%a %H:%M")))
+
     def _update_states(self, dev, states):
         last = self._last_states.setdefault(dev.id, {})
         changed = [{"key": k, "value": v} for k, v in states.items() if last.get(k) != v]
@@ -835,6 +849,14 @@ class AdaptiveLighting:
                 self.apply(dev.id)
                 return
             if new.onState and not old.onState:
+                why = self._colour_on(old, new)
+                if why:   ## turned on straight into a colour (e.g. a scene): it isn't a resume
+                    self.paused[new.id] = {"why": why, "until_off": True}
+                    self._save_paused()
+                    logger.info("Adaptive Lighting: '{}' turned on {} - paused until it's turned off".format(new.name, why))
+                    _dbg("%s: before: %s. After: %s", new.name, self._colour_states(old), self._colour_states(new))
+                    self.apply(dev.id, only={new.id})
+                    return
                 _dbg("%s: turned on - sending the schedule now", new.name)
                 self.apply(dev.id, force={new.id}, only={new.id})
                 return
@@ -1017,6 +1039,23 @@ class AdaptiveLighting:
             for light_id in resumed:
                 self.sent.pop(light_id, None)
             self.apply(dev.id, force=resumed)
+
+    @staticmethod
+    def _colour_on(old, new):
+        """A light turned on in a different colour from the one it had when it went off (e.g. a scene turning it on
+        in red), or None. Coming back as it was (Hue bulbs remember their last colour) is a resume."""
+        o, n = old.states, new.states
+        if getattr(new, "supportsWhiteTemperature", False) and "colorMode" in n:
+            mode = str(n.get("colorMode") or "").lower()
+            if mode not in ("ct", "") and (mode != str(o.get("colorMode") or "").lower()
+                                           or abs((n.get("hue") or 0) - (o.get("hue") or 0)) > 5
+                                           or abs((n.get("saturation") or 0) - (o.get("saturation") or 0)) > 5):
+                return "in a colour ({})".format(mode)
+        elif getattr(new, "supportsTwoWhiteLevels", False):
+            rgb = [n.get(c) or 0 for c in ("redLevel", "greenLevel", "blueLevel")]
+            if sum(rgb) > 0 and rgb != [o.get(c) or 0 for c in ("redLevel", "greenLevel", "blueLevel")]:
+                return "in a colour"
+        return None
 
     @staticmethod
     def _colour_states(dev):

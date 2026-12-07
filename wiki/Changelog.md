@@ -6,6 +6,13 @@ Complete version history for HomeKitLink Siri.
 
 ---
 
+## 0.8.81 — 2026-12-07
+
+### 🐛 Fix
+- **Adaptive Lighting: warm/cool white lights** (Aeotec RGBW bulbs and strips) are sent their warm/cool mix at full scale (the stronger white at 100): their brightness is a separate master level, so the mix was dimmed twice below 100%. Dimming never changes the mix
+- **Adaptive Lighting: a light turned on straight into a colour** (e.g. a scene turning it on red) is paused, not changed to the schedule's white. One coming back on as it was still follows again
+- **Adaptive Lighting: if Home doesn't renew its daily schedule** (home hub off), the last one is repeated by time of day until it does, logged once; the lights kept their last colour temperature before
+
 ## 0.8.80 — 2026-12-07
 
 ### ✨ New
