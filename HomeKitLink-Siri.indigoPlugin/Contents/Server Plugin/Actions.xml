@@ -80,5 +80,21 @@
 			</Field>
         </ConfigUI>
     </Action>
+    <Action id="adaptiveSetOffset" deviceFilter="self.hkAdaptive">
+        <Name>Adaptive Lighting: Set Light Offset</Name>
+        <CallbackMethod>action_adaptiveSetOffset</CallbackMethod>
+        <ConfigUI>
+			<Field id="light" type="menu" defaultValue="">
+				<Label>Light:</Label>
+				<List class="self" method="adaptive_action_offset_list" dynamicReload="true"/>
+			</Field>
+			<Field id="offset" type="textfield" defaultValue="0">
+				<Label>Offset (K):</Label>
+			</Field>
+			<Field id="setOffsetLabel" type="label" fontColor="blue" fontSize="small" alignWithControl="true">
+				<Label>The light's own offset from Home's schedule, e.g. -500 = 500 K warmer; 0 removes it. Saved on the light and always applied.</Label>
+			</Field>
+        </ConfigUI>
+    </Action>
 </Actions>
 

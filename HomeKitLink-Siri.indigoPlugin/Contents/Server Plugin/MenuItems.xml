@@ -59,27 +59,35 @@
         <CallbackMethod>Menu_runffprobe</CallbackMethod>
     </MenuItem>
     <MenuItem id="adaptiveResetOffsets">
-        <Name>Reset Adaptive Lighting Offsets</Name>
+        <Name>Adaptive Lighting Light Offsets</Name>
         <ConfigUI>
             <Field id="adaptiveDevice" type="menu">
                 <Label>Adaptive Lighting:</Label>
                 <List class="indigo.devices" filter="self.hkAdaptive"/>
                 <CallbackMethod>adaptive_list_refresh</CallbackMethod>
             </Field>
-            <Field id="offsetLight" type="menu" defaultValue="all">
+            <Field id="offsetLight" type="menu" defaultValue="">
                 <Label>Light:</Label>
                 <List class="self" method="adaptive_offset_light_list" dynamicReload="true"/>
             </Field>
-            <Field id="resetOffsetButton" type="button">
+            <Field id="offsetK" type="textfield" defaultValue="0">
+                <Label>Offset (K):</Label>
+            </Field>
+            <Field id="setOffsetButton" type="button">
                 <Label>Do:</Label>
+                <Title>Set Offset</Title>
+                <CallbackMethod>menu_adaptiveSetOffset</CallbackMethod>
+            </Field>
+            <Field id="resetOffsetButton" type="button">
+                <Label/>
                 <Title>Reset Offset</Title>
                 <CallbackMethod>menu_adaptiveResetOffsets</CallbackMethod>
             </Field>
-            <Field id="resetOffsetLabel" type="label" fontSize="small" fontColor="blue" alignWithControl="true">
-                <Label>The light follows Home's schedule as is again (lights that are on change at once).</Label>
+            <Field id="offsetLabel" type="label" fontSize="small" fontColor="blue" alignWithControl="true">
+                <Label>A light's own offset from Home's schedule, e.g. -500 = always 500 K warmer. Saved on the light and always applied; lights that are on change at once.</Label>
             </Field>
-            <Field id="resetOffsetMore" type="label" fontSize="small" fontColor="darkgray" alignWithControl="true">
-                <Label>A light's offset is saved when its colour temperature is changed by hand, with "Keep a manual colour temperature change as an offset" ticked in its Adaptive Lighting device. It's always applied until reset here.</Label>
+            <Field id="offsetMore" type="label" fontSize="small" fontColor="darkgray" alignWithControl="true">
+                <Label>Reset (one light, or all with an offset) = Home's schedule as is. It's added to the device's Offset for all lights. Also an action: Adaptive Lighting: Set Light Offset.</Label>
             </Field>
         </ConfigUI>
     </MenuItem>

@@ -1889,13 +1889,26 @@ class Plugin(indigo.PluginBase):
         self.adaptive.resume(action.deviceId, action.props.get("light", "all"))
 
     def adaptive_offset_light_list(self, filter="", valuesDict=None, typeId="", targetId=0):
-        """Reset Adaptive Lighting Offsets menu: the chosen device's lights with an offset."""
-        return self.adaptive.offset_lights((valuesDict or {}).get("adaptiveDevice", 0))
+        """Adaptive Lighting Light Offsets menu: the chosen device's lights with their offsets."""
+        return self.adaptive.offset_lights((valuesDict or {}).get("adaptiveDevice", 0), for_reset=True)
+
+    def adaptive_action_offset_list(self, filter="", valuesDict=None, typeId="", targetId=0):
+        """Set Light Offset action: the Adaptive Lighting device's lights."""
+        return self.adaptive.offset_lights(targetId)
+
+    def menu_adaptiveSetOffset(self, valuesDict, typeId=""):
+        if valuesDict.get("offsetLight") == "all":
+            self.logger.warning("Adaptive Lighting offset: choose one light to set its offset")
+            return valuesDict
+        self.adaptive.set_light_offset(valuesDict.get("adaptiveDevice", 0), valuesDict.get("offsetLight", ""), valuesDict.get("offsetK", "0"))
+        return valuesDict
 
     def menu_adaptiveResetOffsets(self, valuesDict, typeId=""):
-        self.adaptive.reset_offsets(valuesDict.get("adaptiveDevice", 0), valuesDict.get("offsetLight", ""))
-        valuesDict["offsetLight"] = ""
+        self.adaptive.set_light_offset(valuesDict.get("adaptiveDevice", 0), valuesDict.get("offsetLight", ""), 0)
         return valuesDict
+
+    def action_adaptiveSetOffset(self, action, dev=None, callerWaitingForResult=None):
+        self.adaptive.set_light_offset(action.deviceId, action.props.get("light", ""), action.props.get("offset", "0"))
 
     def adaptive_list_refresh(self, valuesDict, *args, **kwargs):
         """Show lights not in HomeKit ticked or unticked: the light list reloads."""

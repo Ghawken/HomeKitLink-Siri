@@ -628,8 +628,7 @@ class AdaptiveLighting:
                 return default
         return {"warmest": num("warmest", 2000), "coolest": num("coolest", 6500), "shift": num("shift", 0),
                 "min_change": max(1, num("minChange", 50)), "use_brightness": bool(props.get("useBrightness", True)),
-                "two_warm": num("twoWhiteWarm", 2700), "two_cool": num("twoWhiteCool", 6500),
-                "keep_offset": bool(props.get("keepOffset", False))}
+                "two_warm": num("twoWhiteWarm", 2700), "two_cool": num("twoWhiteCool", 6500)}
 
     ## Applying Home's schedule to the lights
     def _home_schedule(self, dev):
@@ -649,22 +648,6 @@ class AdaptiveLighting:
             return None, None
         home_k = kelvin(mired)
         return home_k, max(s["warmest"], min(s["coolest"], home_k + s["shift"] + offset))
-
-    def _light_schedule(self, dev, light_id):
-        """The schedule a light follows now: its own Home switch if in HomeKit, else Home's (or None)."""
-        hook = self.hooks.get(light_id)
-        if hook is not None:
-            return hook.transition
-        return self._home_schedule(dev)
-
-    def _light_kelvin(self, light, s):
-        """A light's colour temperature now (warm/cool white: from its mix), or None."""
-        if getattr(light, "supportsWhiteTemperature", False):
-            return int(light.states.get("whiteTemperature") or 0) or None
-        warm, cool = (light.states.get("whiteLevel") or 0), (light.states.get("whiteLevel2") or 0)
-        if warm + cool <= 0:
-            return None
-        return int(round(s["two_warm"] + (s["two_cool"] - s["two_warm"]) * cool / (warm + cool)))
 
     @staticmethod
     def _two_white(k, s):
@@ -870,25 +853,6 @@ class AdaptiveLighting:
             why = self._manual_change(old, new)
             if why:
                 _dbg("%s: %s. Before: %s. After: %s", new.name, why, self._colour_states(old), self._colour_states(new))
-            s = self.settings(dev)
-            if why and s["keep_offset"] and not why.startswith("set to a colour"):
-                tr = self._light_schedule(dev, new.id)
-                now_k = self._light_kelvin(new, s)
-                if tr is not None and now_k:
-                    home_k, _ = self._target(tr, new.brightness, s)
-                    if home_k:
-                        previous = self.light_offset(new)
-                        offset = now_k - (home_k + s["shift"])
-                        self.set_offset(new.id, offset)
-                        ## where the light is now, for the minimum change - not as a send (a further manual step within
-                        ## seconds must not be taken as HomeKitLink's own)
-                        self.sent[new.id] = (now_k, 0)
-                        logger.info("Adaptive Lighting: '{}' set to {} K - saved as its offset of {:+d} K from Home's schedule "
-                                    "({} K now){}; always applied until reset (Plugins menu)".format(
-                                        new.name, now_k, offset, home_k + s["shift"],
-                                        ", was {:+d} K".format(previous) if previous else ""))
-                        self.apply(dev.id, only={new.id})
-                        return
             if why:
                 self.paused[new.id] = {"why": why, "until_off": True}
                 self._save_paused()
@@ -926,30 +890,50 @@ class AdaptiveLighting:
             logger.exception("Adaptive Lighting: couldn't save the offset of '{}'".format(light.name))
             return False
 
-    def offset_lights(self, dev_id):
-        """Reset menu: All lights with an offset, or one (with its offset)."""
+    def offset_lights(self, dev_id, for_reset=False):
+        """Offsets menu / action: the device's lights, each with its offset; for reset also All lights with an offset."""
         dev = _device(dev_id)
-        lights = [d for d in map(_device, self.device_lights(dev) if dev else []) if d is not None and self.light_offset(d)]
-        items = [(str(d.id), "{} ({:+d} K)".format(d.name, self.light_offset(d))) for d in lights]
-        if not items:
-            return [("none", "No light has an offset")]
-        return [("all", "All lights with an offset ({})".format(len(items)))] + sorted(items, key=lambda x: x[1].lower())
+        lights = [d for d in map(_device, self.device_lights(dev) if dev else []) if d is not None]
+        items = sorted(((str(d.id), "{} ({})".format(d.name, "{:+d} K".format(self.light_offset(d)) if self.light_offset(d) else "no offset"))
+                        for d in lights), key=lambda x: x[1].lower())
+        with_offset = sum(1 for d in lights if self.light_offset(d))
+        if for_reset and with_offset:
+            items.insert(0, ("all", "All lights with an offset ({})".format(with_offset)))
+        return items or [("none", "No lights")]
 
-    def reset_offsets(self, dev_id, light=None):
+    def set_light_offset(self, dev_id, light, offset):
+        """Set a light's offset (K from Home's schedule; 0 removes it), or with light "all" and 0, remove them all.
+        Saved on the light and always applied; lights that are on change at once."""
         dev = _device(dev_id)
         if dev is None or light in (None, "", "none"):
-            return
+            logger.warning("Adaptive Lighting offset: choose an Adaptive Lighting device and a light")
+            return False
+        try:
+            offset = int(round(float(offset or 0)))
+        except (TypeError, ValueError):
+            logger.warning("Adaptive Lighting offset: '{}' isn't a number of K (e.g. -500)".format(offset))
+            return False
+        if light == "all" and offset:
+            logger.warning("Adaptive Lighting offset: for all lights use the device's Offset for all lights setting")
+            return False
         ids = self.device_lights(dev) if light == "all" else [int(light)]
-        cleared = []
+        changed = []
         with self._lock:
             for light_id in ids:
                 d = _device(light_id)
-                if d is not None and self.light_offset(d):
-                    if self.set_offset(light_id, None):
-                        cleared.append("{} ({:+d} K)".format(d.name, self.light_offset(d)))
-                        self.sent.pop(light_id, None)
-            logger.info("Adaptive Lighting '{}': offsets reset: {}".format(dev.name, ", ".join(cleared) if cleared else "none had one"))
-            self.apply(dev.id, force={l for l in ids})
+                if d is None or light_id not in self.device_lights(dev):
+                    continue
+                before = self.light_offset(d)
+                if before == offset:
+                    continue
+                if self.set_offset(light_id, offset or None):
+                    changed.append("{} {}".format(d.name, "{:+d} K".format(offset) if offset else "no offset")
+                                   + (" (was {:+d} K)".format(before) if before else ""))
+                    self.sent.pop(light_id, None)
+            logger.info("Adaptive Lighting '{}': light offset{} {}".format(
+                dev.name, "s" if len(changed) != 1 else "", ", ".join(changed) if changed else "unchanged"))
+            self.apply(dev.id, force=set(ids))
+        return True
 
     def _apply_after_dim(self, dev_id, light_id, delay=1.5):
         """A brightness change: apply after a moment (restarted by each further change). Hue reports a colour change's

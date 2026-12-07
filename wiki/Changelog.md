@@ -6,6 +6,11 @@ Complete version history for HomeKitLink Siri.
 
 ---
 
+## 0.8.82 — 2026-12-07
+
+### 🔧 Changed
+- **Adaptive Lighting: a light's offset is set deliberately, not learnt**: the "save a manual colour temperature change as the light's offset" option is gone. An Indigo trigger or scene that sets a light's colour looks the same as a hand on a slider, so it kept overwriting the offset. A colour or colour temperature changed elsewhere now always pauses the light until it's turned off. Offsets are set in the Plugins menu (**Adaptive Lighting Light Offsets**: Set or Reset, one light or all) or with the new action **Adaptive Lighting: Set Light Offset**; saved on the light and always applied as before. Offsets learnt in 0.8.80/0.8.81 are kept: reset any you didn't mean there
+
 ## 0.8.81 — 2026-12-07
 
 ### 🐛 Fix

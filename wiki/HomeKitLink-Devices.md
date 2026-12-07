@@ -119,7 +119,7 @@ The log confirms it: `Hue Lamp Upstairs Shelf: Adaptive Lighting turned on by Ho
 - Only lights that are **on** are changed; a light turned on gets the current colour temperature at once. Every minute, a light is sent a new colour temperature when it has moved by the **Minimum change** (50 K), so a Z-Wave or Zigbee network isn't flooded. These commands aren't logged in the Indigo log (see Debug 13).
 - **Dimming** doesn't pause a light: it follows Home's brightness adjustment (warmer when dimmer), sent 1.5 s after the last change.
 - **A colour chosen elsewhere** (Indigo, a Hue app or switch, a scene, or a light turned on straight into a colour) **pauses** that light until it's next turned off. A colour chosen in the Home app turns Home's switch off for that light, as with any Adaptive Lighting bulb.
-- **A colour temperature changed by hand** pauses it the same way, unless **Save a manual colour temperature change as the light's offset** is ticked (below).
+- **A colour temperature changed elsewhere** pauses it the same way. Note an Indigo trigger or scene that sets a light's colour counts too: with Adaptive Lighting, leave the colour out of it and keep only the on.
 - **Warm/cool white lights** (two white channels): a colour temperature is sent as a mix of their warm (`whiteLevel`) and cool (`whiteLevel2`) whites, the stronger at 100; the light's own brightness dims it. They can't show Home's switch, so they follow as lights not in HomeKit.
 
 ### Settings
@@ -131,16 +131,21 @@ The log confirms it: `Hue Lamp Upstairs Shelf: Adaptive Lighting turned on by Ho
 | **Brightness** | ticked | Warmer when dimmer, as Home's schedule asks |
 | **Minimum change (K)** | 50 | Only send when a light's colour temperature moves this much |
 | **Warm/cool white: warm / cool (K)** | 2700 / 6500 | The colour temperatures of a warm/cool white light's two whites |
-| **Save a manual colour temperature change as the light's offset** | off | See below |
 
 ### A light's own offset
 
-With **Save a manual colour temperature change as the light's offset** ticked, setting a light warmer or cooler by hand doesn't pause it: the difference from Home's schedule is **saved on that light** and always applied, e.g. a lamp set 500 K warmer stays 500 K warmer all day and evening, for its bulb, your taste or the room. Another manual change replaces it. Saved offsets show in the device's settings (**Saved light offsets**) and its `offsetLights` state, and are kept until reset: **Plugins → HomeKitLink Siri → Reset Adaptive Lighting Offsets** (one light, or all). A light's offset is added on top of the device's **Offset for all lights**.
+Each light can have its own offset from Home's schedule, e.g. -500 = always 500 K warmer, for its bulb, your taste or the room. It's **saved on the light** and always applied, added to the device's **Offset for all lights**. Set it deliberately (it's never learnt from changes: a trigger or scene that sets a colour would otherwise overwrite it):
+
+- **Plugins → HomeKitLink Siri → Adaptive Lighting Light Offsets**: choose the device and light (each shown with its offset), enter **Offset (K)**, press **Set Offset**; **Reset Offset** removes it (one light, or all lights with an offset).
+- Action **Adaptive Lighting: Set Light Offset** (0 removes it), e.g. warmer bedroom lamps at night from a schedule.
+
+Lights that are on change at once. Offsets show in the device's settings (**Light offsets**) and its `offsetLights` state.
 
 ### Actions
 
 - **Adaptive Lighting: Pause**: all lights or one, until **Resume**, even if turned off (e.g. a movie scene). The lights keep their colour temperature; Home's switch stays on.
 - **Adaptive Lighting: Resume**: they follow the schedule again (lights that are on change at once). Also ends a pause from a change made elsewhere.
+- **Adaptive Lighting: Set Light Offset**: a light's own offset (above).
 
 ### States
 

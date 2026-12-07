@@ -732,20 +732,13 @@ Saving restarts the camera's bridge to add the recording services. Disabling thi
 				<Label>Include at least one light in HomeKit: Home's schedule comes from its switch.</Label>
 			</Field>
 			<Field id="lightsMore" type="label" fontSize="small" fontColor="darkgray" alignWithControl="true">
-				<Label>Only lights that are on are changed. One changed elsewhere (Indigo, a switch, the Hue app) pauses until it's turned off, or keeps a temperature change as an offset (below). Saving restarts the bridge of an added or removed HomeKit light.</Label>
-			</Field>
-			<Field id="keepOffset" type="checkbox" defaultValue="false">
-				<Label>Manual changes:</Label>
-				<Description>Save a manual colour temperature change as the light's offset</Description>
-			</Field>
-			<Field id="keepOffsetNote" type="label" fontSize="small" fontColor="blue" alignWithControl="true">
-				<Label>Set a light warmer or cooler and it always follows Home's schedule that much warmer or cooler, instead of pausing.</Label>
+				<Label>Only lights that are on are changed. One whose colour or colour temperature is changed elsewhere (a trigger, a scene, a switch, the Hue app) pauses until it's turned off. Saving restarts the bridge of an added or removed HomeKit light.</Label>
 			</Field>
 			<Field id="offsetSummary" type="textfield" readonly="YES" defaultValue="None">
-				<Label>Saved light offsets:</Label>
+				<Label>Light offsets:</Label>
 			</Field>
-			<Field id="keepOffsetMore" type="label" fontSize="small" fontColor="darkgray" alignWithControl="true">
-				<Label>Saved on the light (for its bulb, your taste or the room) and kept until reset: Plugins menu, Reset Adaptive Lighting Offsets. Another manual change replaces it. A colour change still pauses.</Label>
+			<Field id="offsetSummaryNote" type="label" fontSize="small" fontColor="darkgray" alignWithControl="true">
+				<Label>A light's own offset from Home's schedule (e.g. warmer for its bulb or room): set it in Plugins menu, Adaptive Lighting Light Offsets, or with the Set Light Offset action.</Label>
 			</Field>
 			<Field id="sepAdjust" type="separator"/>
 			<Field id="warmest" type="textfield" defaultValue="2000">
