@@ -40,6 +40,7 @@ import base36
 from pyqrcode import QRCode
 import tlv8
 import HKutils
+import HKAdaptiveLighting
 import base64
 #import HKDevicesCamera
 ## Move to Library overides - which should have used at
@@ -133,6 +134,41 @@ class HomeAccessory(Accessory):  # type: ignore[misc]
             self.logLevel = logging.DEBUG
 
 
+
+
+    @property
+    def available(self):
+        """No Response in Home while the Indigo device is disabled or in error (as HA does for an unavailable
+        entity). Read for every value Home asks for, so cached for 2 s. Cameras and action groups are always
+        available: a camera plugin's brief error shouldn't interrupt live view or HKSV."""
+        if hasattr(self, "start_stream"):
+            return True
+        now = time.monotonic()
+        cached = getattr(self, "_available_cache", None)
+        if cached and now - cached[0] < 2:
+            return cached[1]
+        try:
+            dev = indigo.devices[self.indigodeviceid]
+            available = bool(dev.enabled) and not getattr(dev, "errorState", "")
+        except Exception:
+            available = True   ## an action group, or not found: as before
+        self._available_cache = (now, available)
+        return available
+
+    def _snap_relay_position(self, char_values):
+        """A blind, window or door on an on/off device (no brightness): only open or closed. A partial position
+        (e.g. 40%) sent nothing it could act on and Home waited on it: go to the nearer end, as HA does."""
+        if "On" in char_values or "Brightness" not in char_values:
+            return
+        try:
+            if "brightnessLevel" in indigo.devices[self.indigodeviceid].states:
+                return   ## a dimmer: it takes the position
+        except Exception:
+            return
+        on = 1 if int(char_values["Brightness"]) >= 50 else 0   ## Brightness is already the device's way round (inverse applied)
+        char_values["On"] = on
+        position = (0 if on else 100) if getattr(self, "_inverse", False) else (100 if on else 0)
+        self.char_target_position.set_value(position)
 
 
 class TemperatureSensor(HomeAccessory):
@@ -1496,7 +1532,8 @@ class HueLightBulb(HomeAccessory):
 
         supportsRGB = indigodevice.supportsRGB
         supportsWhiteTemperature = indigodevice.supportsWhiteTemperature
-        chars_to_use =  ["On","Brightness", "Hue", "Saturation"]
+        ## Tunable white with no colour (WhiteTempLightBulb): no Hue or Saturation, colour temperature only
+        chars_to_use = ["On", "Brightness", "Hue", "Saturation"] if supportsRGB else ["On", "Brightness"]
         cancelWhiteTemp = False
 
         # no longer an issue if use RGB for colour states for Hue.  Which have done.
@@ -1520,11 +1557,18 @@ class HueLightBulb(HomeAccessory):
             #chars_to_use.append("SupportedTransitionConfiguration")
 
 
+        ## Adaptive Lighting: the light is in a HomeKitLink Adaptive Lighting device (HKAdaptiveLighting.py)
+        adaptive = ("ColorTemperature" in chars_to_use and getattr(plugin, "adaptive", None) is not None
+                    and plugin.adaptive.wants_light(indigodeviceid))
+        if adaptive:
+            chars_to_use.extend(HKAdaptiveLighting.CHARS)
+        self.adaptive = None
+
         serv_light = self.add_preload_service('Lightbulb', chars=chars_to_use)
         self.char_on = serv_light.configure_char( 'On',  getter_callback=self.get_bulb ) #setter_callback=self.set_bulb,
-        self.Hue = serv_light.configure_char('Hue',  getter_callback=self.get_hue)
+        self.Hue = serv_light.configure_char('Hue',  getter_callback=self.get_hue) if supportsRGB else None
         self.Brightness = serv_light.configure_char('Brightness', getter_callback=self.get_brightness ) #,  #setter_callback=self.set_brightness,)
-        self.Saturation = serv_light.configure_char('Saturation' , getter_callback=self.get_saturation)
+        self.Saturation = serv_light.configure_char('Saturation' , getter_callback=self.get_saturation) if supportsRGB else None
         # add color temperature
         # likely to need first info pull on indigo - will only be on startup
 
@@ -1537,6 +1581,9 @@ class HueLightBulb(HomeAccessory):
                     "maxValue": math.floor(780),
                 },
             )
+            white = HKutils.convert_to_float(indigodevice.states.get("whiteTemperature")) or 0
+            if white > 0:
+                self.char_color_temp.set_value(HKutils.color_temperature_kelvin_to_mired(white), should_notify=False)   ## start from the light's own
             # supported_transitions = [tlv8.Entry(SUPPORTED_TRANSITION_CONFIGURATION, [
             #     tlv8.Entry(CHARACTERISTIC_IID, self.Brightness.to_HAP()["iid"]),
             #     tlv8.Entry(TRANSITION_TYPE, BRIGHTNESS),
@@ -1553,6 +1600,8 @@ class HueLightBulb(HomeAccessory):
             # self.char_stc = serv_light.configure_char(
             #     'SupportedTransitionConfiguration',
             #     value=b64str)
+        if adaptive:
+            self.adaptive = plugin.adaptive.attach(self, serv_light)
         ## remove unneccesary self
         serv_light.setter_callback = self._set_chars  ## Setter for everything
 
@@ -1630,6 +1679,8 @@ class HueLightBulb(HomeAccessory):
         if self.plugin.debug6:
             logger.debug(f"{char_values}")
 
+        if self.adaptive is not None and ("Hue" in char_values or "Saturation" in char_values or "ColorTemperature" in char_values):
+            self.adaptive.manual_change()   ## a colour chosen in Home ends Adaptive Lighting, as on a real bulb
         if "On" in char_values or "Brightness" in char_values:
             if self.plugin.debug6:
                 logger.debug('On / or Brightness changed to: {}, sending to Indigo'.format( char_values))
@@ -1974,6 +2025,7 @@ class DoorDoor(HomeAccessory):
                     ## replace targetdoorstate with On and send through onOffRelay actioning..
                     if self.plugin.debug6:
                         logger.debug("Inverse: Char Values converted from TargetPosition to Brightness.  New char_values : {}".format(char_values))
+                self._snap_relay_position(char_values)
 
                 self.plugin.Plugin_setter_callback(self, "onOffState", char_values)
 
@@ -2254,6 +2306,7 @@ class WindowCovering(HomeAccessory):
                     ## replace targetdoorstate with On and send through onOffRelay actioning..
                     if self.plugin.debug6:
                         logger.debug("Inverse: Char Values converted from TargetPosition to Brightness.  New char_values : {}".format(char_values))
+                self._snap_relay_position(char_values)
 
                 self.plugin.Plugin_setter_callback(self, "onOffState", char_values)  ## probably shoudl check ?senmd
 
@@ -2396,6 +2449,7 @@ class Window(HomeAccessory):
                     ## replace targetdoorstate with On and send through onOffRelay actioning..
                     if self.plugin.debug6:
                         logger.debug("Inverse: Char Values converted from TargetPosition to Brightness.  New char_values : {}".format(char_values))
+                self._snap_relay_position(char_values)
 
                 self.plugin.Plugin_setter_callback(self, "onOffState", char_values)
 

@@ -107,6 +107,8 @@ Open via **Plugins → HomeKitLink Siri → Configure…**
 | **9. Debug IID Manager** | HomeKit IID allocation tracing |
 | **10. Debug mDNS (File Only!)** | Very verbose mDNS/Bonjour log — written to file only, not Indigo log |
 | **11. Debug Actions** | Action group triggering debug |
+| **12. Debug HomeKit Secure Video** | What the home hub reads and writes for HKSV Recorder cameras, and its data stream |
+| **13. Debug Adaptive Lighting** | Home's schedules point by point, each light's colour temperature each minute (sent or not, and why), pauses, resumes and offsets |
 | **Debug Device** | Select a single Indigo device to trace — useful for isolating one problematic device |
 
 > **⚠️ Only enable debug levels you actually need.** Debug 3 (HomeKit Library) and Debug 10 (mDNS) are extremely verbose. Debug 10 goes to file only to avoid flooding the Indigo log.

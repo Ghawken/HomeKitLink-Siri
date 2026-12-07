@@ -263,6 +263,14 @@ The bridge stays paired and keeps running. Nothing is unpublished: accessories k
 
 ---
 
+## Reset Adaptive Lighting Offsets
+
+**Plugins → HomeKitLink Siri → Reset Adaptive Lighting Offsets** (v0.8.80+)
+
+Choose a [HomeKitLink Adaptive Lighting](HomeKitLink-Devices#homekitlink-adaptive-lighting-v0880) device, then **All lights with an offset** or one light (shown with its offset, e.g. *Hue Lamp Upstairs Shelf (+552 K)*), and press **Reset Offset**. The light follows Home's schedule as is again; lights that are on change at once. The log lists what was reset.
+
+---
+
 ## New HomeKit Identity for a Device (emergency)
 
 **Plugins → HomeKitLink Siri → New HomeKit Identity for a Device (emergency)**

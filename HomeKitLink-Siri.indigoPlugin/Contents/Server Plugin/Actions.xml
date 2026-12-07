@@ -48,5 +48,37 @@
 			</Field>
         </ConfigUI>
     </Action>
+    <Action id="adaptivePause" deviceFilter="self.hkAdaptive">
+        <Name>Adaptive Lighting: Pause</Name>
+        <CallbackMethod>action_adaptivePause</CallbackMethod>
+        <ConfigUI>
+			<Field id="light" type="menu" defaultValue="all">
+				<Label>Light:</Label>
+				<List class="self" method="adaptive_action_light_list" dynamicReload="true"/>
+			</Field>
+			<Field id="pauseLabel" type="label" fontColor="blue" fontSize="small" alignWithControl="true">
+				<Label>Paused until a Resume action, even if turned off (e.g. a movie scene).</Label>
+			</Field>
+			<Field id="pauseMore" type="label" fontColor="darkgray" fontSize="small" alignWithControl="true">
+				<Label>The lights keep their colour temperature. Home's Adaptive Lighting switch stays on.</Label>
+			</Field>
+        </ConfigUI>
+    </Action>
+    <Action id="adaptiveResume" deviceFilter="self.hkAdaptive">
+        <Name>Adaptive Lighting: Resume</Name>
+        <CallbackMethod>action_adaptiveResume</CallbackMethod>
+        <ConfigUI>
+			<Field id="light" type="menu" defaultValue="all">
+				<Label>Light:</Label>
+				<List class="self" method="adaptive_action_light_list" dynamicReload="true"/>
+			</Field>
+			<Field id="resumeLabel" type="label" fontColor="blue" fontSize="small" alignWithControl="true">
+				<Label>Follows Home's schedule again: lights that are on change at once.</Label>
+			</Field>
+			<Field id="resumeMore" type="label" fontColor="darkgray" fontSize="small" alignWithControl="true">
+				<Label>Also ends a pause from a change made elsewhere.</Label>
+			</Field>
+        </ConfigUI>
+    </Action>
 </Actions>
 

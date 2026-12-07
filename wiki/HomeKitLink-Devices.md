@@ -2,13 +2,14 @@
 
 # HomeKitLink Devices
 
-Besides bridges, HomeKitLink has three device types of its own. You create them in Indigo like any device: **New Device → Type: HomeKitLink Siri → Model:**
+Besides bridges, HomeKitLink has four device types of its own. You create them in Indigo like any device: **New Device → Type: HomeKitLink Siri → Model:**
 
 | Model | What it's for | Published to HomeKit? |
 |---|---|---|
 | [**HomeKitLink Sensor**](#homekitlink-sensor-v0837) | One state of another Indigo device as a HomeKit sensor of its own | Yes, as a sensor |
 | [**HomeKit Buttons**](#homekit-buttons-v0827) | Lets Indigo start things in the Home app | Yes, as buttons |
 | [**HomeKit Secure Video Recorder**](#homekit-secure-video-recorder-v0822) | Adds HomeKit Secure Video recording to one camera | No: it adds recording to a published camera |
+| [**HomeKitLink Adaptive Lighting**](#homekitlink-adaptive-lighting-v0880) | The Home app's Adaptive Lighting for Indigo lights, published or not | No: it adds Adaptive Lighting to published lights |
 
 None of them change the Indigo devices they work with.
 
@@ -94,6 +95,62 @@ A physical remote or wall switch (WallMote, Fibaro Button, keypads) can be passe
 Adds **HomeKit Secure Video** to one published camera (Blue Iris, SecuritySpy or UniFi Protect): home hubs record its motion and doorbell events to iCloud, as set in the Home app. One Recorder per camera, so recording, which runs ffmpeg around the clock, is always a deliberate choice for each camera. Its states show what it costs (ffmpeg CPU and memory) and what it's doing.
 
 It isn't published itself. See [Camera Setup → HomeKit Secure Video](Camera-Setup#homekit-secure-video-v0822) for setup, costs and troubleshooting.
+
+---
+
+## HomeKitLink Adaptive Lighting (v0.8.80+)
+
+The Home app's **Adaptive Lighting** for Indigo lights: their colour temperature follows the day, cooler at midday and warmer in the evening, and warmer when dimmed. Home makes the schedule; HomeKitLink applies it, to lights in HomeKit **and** (optionally) to your other Indigo lights. Needs a home hub (Apple TV or HomePod).
+
+### Setting it up
+
+1. **New Device → Type: HomeKitLink Siri → Model: HomeKitLink Adaptive Lighting.**
+2. Tick its **Lights**. By default the list shows lights in HomeKit with colour temperature: these get Home's Adaptive Lighting switch. Include at least one, as Home's schedule comes from it.
+3. Optional: tick **Show lights not in HomeKit** to add your other Indigo lights with colour temperature, or with warm and cool white channels (e.g. Aeotec RGBW bulbs and strips). They're marked *(Indigo only)*.
+4. Save. The bridges of the lights in HomeKit restart.
+5. In the **Home app**, open one of those lights → its settings → turn on **Adaptive Lighting** (Home's setup screen offers it for all of them at once).
+
+The log confirms it: `Hue Lamp Upstairs Shelf: Adaptive Lighting turned on by Home: 41 points, 1963-2877 K, …`. Home renews the schedule about once a day.
+
+### How it works
+
+- **Lights in HomeKit** follow their own Adaptive Lighting switch in Home.
+- **Lights not in HomeKit** follow Home's schedule while a light in HomeKit in the device has it on, and stop when it's off there.
+- Only lights that are **on** are changed; a light turned on gets the current colour temperature at once. Every minute, a light is sent a new colour temperature when it has moved by the **Minimum change** (50 K), so a Z-Wave or Zigbee network isn't flooded. These commands aren't logged in the Indigo log (see Debug 13).
+- **Dimming** doesn't pause a light: it follows Home's brightness adjustment (warmer when dimmer), sent 1.5 s after the last change.
+- **A colour chosen elsewhere** (Indigo, a Hue app or switch, a scene) **pauses** that light until it's next turned off. A colour chosen in the Home app turns Home's switch off for that light, as with any Adaptive Lighting bulb.
+- **A colour temperature changed by hand** pauses it the same way, unless **Save a manual colour temperature change as the light's offset** is ticked (below).
+- **Warm/cool white lights** (two white channels): a colour temperature is sent as a mix of their warm (`whiteLevel`) and cool (`whiteLevel2`) whites. They can't show Home's switch, so they follow as lights not in HomeKit.
+
+### Settings
+
+| Setting | Default | What it does |
+|---|---|---|
+| **Warmest / Coolest (K)** | 2000 / 6500 | Limits for every light |
+| **Offset for all lights (K)** | 0 | Added to Home's schedule for every light in the device, e.g. -300 = warmer all day |
+| **Brightness** | ticked | Warmer when dimmer, as Home's schedule asks |
+| **Minimum change (K)** | 50 | Only send when a light's colour temperature moves this much |
+| **Warm/cool white: warm / cool (K)** | 2700 / 6500 | The colour temperatures of a warm/cool white light's two whites |
+| **Save a manual colour temperature change as the light's offset** | off | See below |
+
+### A light's own offset
+
+With **Save a manual colour temperature change as the light's offset** ticked, setting a light warmer or cooler by hand doesn't pause it: the difference from Home's schedule is **saved on that light** and always applied, e.g. a lamp set 500 K warmer stays 500 K warmer all day and evening, for its bulb, your taste or the room. Another manual change replaces it. Saved offsets show in the device's settings (**Saved light offsets**) and its `offsetLights` state, and are kept until reset: **Plugins → HomeKitLink Siri → Reset Adaptive Lighting Offsets** (one light, or all). A light's offset is added on top of the device's **Offset for all lights**.
+
+### Actions
+
+- **Adaptive Lighting: Pause**: all lights or one, until **Resume**, even if turned off (e.g. a movie scene). The lights keep their colour temperature; Home's switch stays on.
+- **Adaptive Lighting: Resume**: they follow the schedule again (lights that are on change at once). Also ends a pause from a change made elsewhere.
+
+### States
+
+`status` (e.g. *Active: 7 lights (1 paused), 3450 K*), `colorTemperature` (now, at full brightness, after the device's settings), `homeColorTemperature` (Home's schedule), `scheduleReceived`, `lightsFollowing`, `lightsPaused`, `pausedLights`, `offsetLights`, `lastUpdate`.
+
+### Troubleshooting
+
+- **No Adaptive Lighting in the Home app:** the light isn't in the device, isn't in HomeKit, or has no colour temperature in HomeKit (a colour-only light, e.g. an Aeotec RGBW bulb, can't show it). Force-close the Home app after saving the device.
+- **Plugin Config → 13. Debug Adaptive Lighting** logs every step in the Indigo log: Home's schedule point by point, each light's colour temperature each minute (sent or not, and why), pauses and resumes with the light's colour states before and after.
+- The startup information shows a summary: `🌅 Adaptive Lighting: 1 device (1 enabled), 17 lights (6 in HomeKit, 6 on in Home), 1 with an offset`.
 
 ---
 

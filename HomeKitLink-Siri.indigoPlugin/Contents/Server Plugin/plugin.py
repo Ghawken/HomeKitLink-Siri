@@ -77,6 +77,7 @@ from HomeKitDevices import HomeAccessory, HomeDriver, HomeBridge
 
 import HKSecuritySystem
 import HomeKitDevices
+import HKAdaptiveLighting
 import HKConstants
 import HKDevicesCamera
 HKSV_CAMERA_SUBTYPES = ("BlueIrisCamera", "SecuritySpyCamera", "UniFiProtectCamera")
@@ -286,6 +287,7 @@ class Plugin(indigo.PluginBase):
         for label, value in self._startup_info(pluginDisplayName, pluginVersion, pluginId):
             self.logger.info("{0:<30} {1}".format(label, value))
         self.pluginprefDirectory = '{}/Preferences/Plugins/com.GlennNZ.indigoplugin.HomeKitLink-Siri'.format(indigo.server.getInstallFolderPath())
+        self.adaptive = HKAdaptiveLighting.AdaptiveLighting(self)   ## HomeKitLink Adaptive Lighting devices
 
         # Change to logging
 
@@ -302,6 +304,7 @@ class Plugin(indigo.PluginBase):
         self.debug10 = self.pluginPrefs.get('debug10', False)
         self.debug11 = self.pluginPrefs.get('debug11', False)
         self.debugHKSV = self.pluginPrefs.get('debugHKSV', False)
+        HKAdaptiveLighting.set_debug(self.pluginPrefs.get('debugAdaptive', False))
         self.talkEchoSuppress = self.pluginPrefs.get('talkEchoSuppress', False)
         self.talkStreamPort = self._talk_port(self.pluginPrefs.get('talkStreamPort', HKTalkStream.DEFAULT_HTTP_PORT))
         self._set_live_tuning(self.pluginPrefs)
@@ -478,6 +481,7 @@ class Plugin(indigo.PluginBase):
             self.debug10 = valuesDict.get('debug10', False)
             self.debug11 = valuesDict.get('debug11', False)
             self.debugHKSV = valuesDict.get('debugHKSV', False)
+            HKAdaptiveLighting.set_debug(valuesDict.get('debugAdaptive', False))
             self.talkEchoSuppress = valuesDict.get('talkEchoSuppress', False)
             port = self._talk_port(valuesDict.get('talkStreamPort', HKTalkStream.DEFAULT_HTTP_PORT))
             if port != self.talkStreamPort:
@@ -555,6 +559,9 @@ class Plugin(indigo.PluginBase):
             if typeId == "hkSensor":   ## °F can also be set in a bridge's settings: show the current one
                 values["mirrorFahrenheit"] = bool(pluginProps.get("HomeKit_tempSelector", False))
             return (values, errors)
+        if typeId == HKAdaptiveLighting.DEVICE_TYPE:
+            values, errors = super(Plugin, self).getDeviceConfigUiValues(pluginProps, typeId, devId)
+            return (self.adaptive.config_values(values), errors)
         if typeId == "hksvRecorder":
             return super(Plugin, self).getDeviceConfigUiValues(pluginProps, typeId, devId)
         valuesDict = pluginProps
@@ -587,6 +594,9 @@ class Plugin(indigo.PluginBase):
         return super(Plugin, self).getDeviceConfigUiValues(pluginProps, typeId, devId)
 
     def deviceStartComm(self, device):
+        if device.deviceTypeId == HKAdaptiveLighting.DEVICE_TYPE:
+            self.adaptive.device_start(device)
+            return
         if device.deviceTypeId == "hksvRecorder":
             self._hksv_device_start(device)
             return
@@ -639,6 +649,9 @@ class Plugin(indigo.PluginBase):
     ########################################
     # Indigo Device Startup
     def deviceStopComm(self, device):
+        if device.deviceTypeId == HKAdaptiveLighting.DEVICE_TYPE:
+            self.adaptive.device_stop(device)
+            return
         if device.deviceTypeId == "hksvRecorder":
             self._hksv_device_stop(device)
             return
@@ -738,6 +751,8 @@ class Plugin(indigo.PluginBase):
 
     def validateDeviceConfigUi(self, values_dict, type_id, dev_id):
         self.logger.debug("ValidateDevice Config UI called {}".format(values_dict))
+        if type_id == HKAdaptiveLighting.DEVICE_TYPE:
+            return self.adaptive.validate(values_dict, dev_id)
         if type_id == "hksvRecorder":
             return self._hksv_validate(values_dict, dev_id)
         if type_id == "hkButtons":
@@ -904,6 +919,8 @@ class Plugin(indigo.PluginBase):
                         deviceType = "ColorTempLightBulb"  ## Modify the internal list subtype
                     elif supportsRGB and not supportsWhiteTemperature:
                         deviceType = "HueLightBulb"
+                    elif supportsWhiteTemperature:
+                        deviceType = "WhiteTempLightBulb"   ## tunable white, no colour: brightness and colour temperature (as HA)
                     elif "brightnessLevel" in device.states and "brightness" in dir(device):
                         deviceType = "LightBulb"   ## Dimmer variety
                     elif type(device) == indigo.DimmerDevice:
@@ -992,7 +1009,7 @@ class Plugin(indigo.PluginBase):
                         self.logger.debug("Adding Accessory Name: {},  ID  {} , Type: {}".format(item['devicename'], deviceAID, item['subtype']))
                     if item['subtype'] == "LightBulb":
                         accessory = HomeKitDevices.DimmerBulb(driver, self, item["deviceid"], item['devicename'], aid=deviceAID)
-                    elif item['subtype'] == "ColorTempLightBulb":
+                    elif item['subtype'] in ("ColorTempLightBulb", "WhiteTempLightBulb"):
                         ## this checks inside HueLightBulb for same aspect making colortemp - slightly out of spec
                         accessory = HomeKitDevices.HueLightBulb(driver, self, item["deviceid"], item['devicename'], aid=deviceAID)
                     elif item['subtype'] == "LightBulb_switch":
@@ -1276,6 +1293,10 @@ class Plugin(indigo.PluginBase):
             return "HeatCool"
         return "Off"
 
+    def _thermo_mode(self, dev):
+        """indigo.kHvacMode Off, Heat, Cool or HeatCool: programmed modes count as their plain mode."""
+        return getattr(indigo.kHvacMode, self._hc_mode_name(dev))
+
     def _hc_temp(self, dev, value):
         """An Indigo temperature as HomeKit Celsius (converted if the device is in Fahrenheit)."""
         value = HKutils.convert_to_float(value)
@@ -1314,6 +1335,7 @@ class Plugin(indigo.PluginBase):
             values["CurrentTemperature"] = self._hc_temp(dev, temps[0] if temps else dev.states.get("temperatureInput1"))
             values["HeatingThresholdTemperature"] = self._hc_temp(dev, getattr(dev, "heatSetpoint", None))
             values["CoolingThresholdTemperature"] = self._hc_temp(dev, getattr(dev, "coolSetpoint", None))
+            values["CurrentRelativeHumidity"] = HKutils.indigo_humidity(dev)
         except Exception:
             self.logger.debug("Heater-Cooler values failed", exc_info=True)
         return values
@@ -1342,6 +1364,14 @@ class Plugin(indigo.PluginBase):
             self.logger.info("{}: {} target {} is outside its current range ({} to {}) - set to {}".format(
                 dev.name, "heat" if char == "HeatingThresholdTemperature" else "cool", value, low, high, clamped))
         return clamped
+
+    def _thermo_setpoint(self, accessory, dev, side, value, shown):
+        """A Thermostat target from HomeKit (in the device's units), kept within the device's Min/Max setpoint
+        states if it has them (as the Air Conditioner does). If clamped, HomeKit shows where it landed."""
+        clamped = self._hc_clamp(dev, "HeatingThresholdTemperature" if side == "heat" else "CoolingThresholdTemperature", value)
+        (indigo.thermostat.setHeatSetpoint if side == "heat" else indigo.thermostat.setCoolSetpoint)(dev.id, value=clamped)
+        if clamped != value:
+            accessory.set_temperature(HKutils.convert_to_float(clamped), shown)
 
     def _hc_refresh_zones(self, main_id):
         for zone_id in list(self._hc_zones.get(main_id, ())):
@@ -1844,6 +1874,33 @@ class Plugin(indigo.PluginBase):
     # Nothing here runs unless an HKSV Recorder device exists: the camera accessory
     # only gets the recording services when a Recorder points at it.
     ###############################################################################
+    def adaptive_light_list(self, filter="", valuesDict=None, typeId="", targetId=0):
+        """Adaptive Lighting device: its lights (HKAdaptiveLighting.py)."""
+        return self.adaptive.light_list(targetId, valuesDict)
+
+    def adaptive_action_light_list(self, filter="", valuesDict=None, typeId="", targetId=0):
+        """Pause / Resume actions: All lights, or one of the Adaptive Lighting device's."""
+        return self.adaptive.action_lights(targetId)
+
+    def action_adaptivePause(self, action, dev=None, callerWaitingForResult=None):
+        self.adaptive.pause(action.deviceId, action.props.get("light", "all"))
+
+    def action_adaptiveResume(self, action, dev=None, callerWaitingForResult=None):
+        self.adaptive.resume(action.deviceId, action.props.get("light", "all"))
+
+    def adaptive_offset_light_list(self, filter="", valuesDict=None, typeId="", targetId=0):
+        """Reset Adaptive Lighting Offsets menu: the chosen device's lights with an offset."""
+        return self.adaptive.offset_lights((valuesDict or {}).get("adaptiveDevice", 0))
+
+    def menu_adaptiveResetOffsets(self, valuesDict, typeId=""):
+        self.adaptive.reset_offsets(valuesDict.get("adaptiveDevice", 0), valuesDict.get("offsetLight", ""))
+        valuesDict["offsetLight"] = ""
+        return valuesDict
+
+    def adaptive_list_refresh(self, valuesDict, *args, **kwargs):
+        """Show lights not in HomeKit ticked or unticked: the light list reloads."""
+        return valuesDict
+
     def _hksv_recorder_for(self, camera_id):
         """The HKSV Recorder device for a camera (enabled or not), or None."""
         for dev in indigo.devices.iter("self.hksvRecorder"):
@@ -2864,6 +2921,8 @@ class Plugin(indigo.PluginBase):
         lines += [
             ("🌉 Bridges:", safe(bridges)),
             ("🎥 HKSV Recorders:", safe(recorders)),
+            ("🌅 Adaptive Lighting:", safe(lambda: HKAdaptiveLighting.startup_summary(
+                '{}/Preferences/Plugins/com.GlennNZ.indigoplugin.HomeKitLink-Siri'.format(indigo.server.getInstallFolderPath())))),
             ("🔧 Settings:", safe(settings)),
             ("🔌 IP addresses:", safe(addresses)),
         ]
@@ -3021,6 +3080,11 @@ class Plugin(indigo.PluginBase):
                 self._camera_control_refresh(updated_device)
             if original_device.id in self._mirrors:   ## a mirrored device changed: its HomeKitLink Sensors copy it
                 self._mirror_source_changed(updated_device)
+            if original_device.id in self.adaptive.watched:   ## a light in an Adaptive Lighting device changed
+                try:
+                    self.adaptive.light_changed(original_device, updated_device)
+                except Exception:
+                    self.logger.exception("Adaptive Lighting: light change failed")
             if original_device.id not in self.device_list_internal_idonly:
                 return
 
@@ -3084,8 +3148,11 @@ class Plugin(indigo.PluginBase):
                     # add conversion for F disable to test TODO big
                     self.device_list_internal[checkindex]["accessory"].set_temperature(HKutils.convert_to_float(temptosend), "current")
                     # self.device_list_internal[checkindex]["accessory"].char_current_temp.set_value(HKutils.convert_to_float(temptosend))
+            if getattr(updated_device, "humidities", None) != getattr(original_device, "humidities", None):
+                self.device_list_internal[checkindex]["accessory"].set_humidity(HKutils.indigo_humidity(updated_device))
 
             if hasattr(updated_device, "hvacMode"):  ## double check here in
+                base_mode = self._thermo_mode(updated_device)   ## programmed modes count as their plain mode
                 if original_device.hvacMode != updated_device.hvacMode:
                     ## set target mode when hvacMode changes
                     newmode = updated_device.hvacMode
@@ -3108,24 +3175,24 @@ class Plugin(indigo.PluginBase):
                     if 'setpointCool' in updated_device.states:
                         setpointcool = updated_device.states['setpointCool']
                         setpointheat = updated_device.states['setpointHeat']
-                        if updated_device.hvacMode == indigo.kHvacMode.Off:
+                        if base_mode == indigo.kHvacMode.Off:
                             pass
-                        elif updated_device.hvacMode == indigo.kHvacMode.Heat:
+                        elif base_mode == indigo.kHvacMode.Heat:
                             ## set targettemp to setpointHeat
                             self.device_list_internal[checkindex]["accessory"].set_temperature(HKutils.convert_to_float(setpointheat), "target")
-                        elif updated_device.hvacMode == indigo.kHvacMode.Cool:
+                        elif base_mode == indigo.kHvacMode.Cool:
                             ## set targettemp to setpointHeat
                             self.device_list_internal[checkindex]["accessory"].set_temperature(HKutils.convert_to_float(setpointcool), "target")
-                        elif updated_device.hvacMode == indigo.kHvacMode.HeatCool:
+                        elif base_mode == indigo.kHvacMode.HeatCool:
                             ## set targettemp to setpointHeat
                             self.device_list_internal[checkindex]["accessory"].set_temperature(HKutils.convert_to_float(setpointcool), "coolthresh")
                             self.device_list_internal[checkindex]["accessory"].set_temperature(HKutils.convert_to_float(setpointheat), "heatthresh")
                     ## Given mode change also change the current setting depending on heater cooler mode immediately
-                    if updated_device.hvacMode == indigo.kHvacMode.Off:
+                    if base_mode == indigo.kHvacMode.Off:
                         if self.debug2:
                             self.logger.debug(f"hvacMode == Off")
                         self.device_list_internal[checkindex]["accessory"].char_current_heat_cool.set_value(0)
-                    elif updated_device.hvacMode == indigo.kHvacMode.Heat:
+                    elif base_mode == indigo.kHvacMode.Heat:
                         ## set targettemp to setpointHeat
                         if self.debug2:
                             self.logger.debug(f"hvacMode == Heat and current Heater is {updated_device.states['hvacHeaterIsOn']}")
@@ -3134,7 +3201,7 @@ class Plugin(indigo.PluginBase):
                                 self.device_list_internal[checkindex]["accessory"].char_current_heat_cool.set_value(1)
                             else:
                                 self.device_list_internal[checkindex]["accessory"].char_current_heat_cool.set_value(0)
-                    elif updated_device.hvacMode == indigo.kHvacMode.Cool and not getattr(self.device_list_internal[checkindex]["accessory"], "heat_only", False):
+                    elif base_mode == indigo.kHvacMode.Cool and not getattr(self.device_list_internal[checkindex]["accessory"], "heat_only", False):
                         if self.debug2:
                             self.logger.debug(f"hvacMode == Cool and current Cooler is {updated_device.states['hvacCoolerIsOn']}")
                         if 'hvacCoolerIsOn' in updated_device.states:
@@ -3142,7 +3209,7 @@ class Plugin(indigo.PluginBase):
                                 self.device_list_internal[checkindex]["accessory"].char_current_heat_cool.set_value(2)
                             else:
                                 self.device_list_internal[checkindex]["accessory"].char_current_heat_cool.set_value(0)  #cooling
-                    elif updated_device.hvacMode == indigo.kHvacMode.HeatCool:
+                    elif base_mode == indigo.kHvacMode.HeatCool:
                         ## set targettemp to setpointHeat
                         if self.debug2:
                             self.logger.debug(f"hvacMode == HeatCool and current Cooler is {updated_device.states['hvacCoolerIsOn']}, and Heater is {updated_device.states['hvacHeaterIsOn']}")
@@ -3183,11 +3250,11 @@ class Plugin(indigo.PluginBase):
                         #
                         # else:
                             # if auto - is the hvac heating or cooling currently..  Use Image selector...
-                        if updated_device.hvacMode == indigo.kHvacMode.Off:
+                        if base_mode == indigo.kHvacMode.Off:
                             if self.debug2:
                                 self.logger.debug(f"hvacMode == Off")
                             self.device_list_internal[checkindex]["accessory"].char_current_heat_cool.set_value(0)
-                        elif updated_device.hvacMode == indigo.kHvacMode.Heat:
+                        elif base_mode == indigo.kHvacMode.Heat:
                             ## set targettemp to setpointHeat
                             if self.debug2:
                                 self.logger.debug(f"hvacMode == Heat and current Heater is {updated_device.states['hvacHeaterIsOn']}")
@@ -3195,14 +3262,14 @@ class Plugin(indigo.PluginBase):
                                 self.device_list_internal[checkindex]["accessory"].char_current_heat_cool.set_value(0)
                             else:
                                 self.device_list_internal[checkindex]["accessory"].char_current_heat_cool.set_value(1)
-                        elif updated_device.hvacMode == indigo.kHvacMode.Cool:
+                        elif base_mode == indigo.kHvacMode.Cool:
                             if self.debug2:
                                 self.logger.debug(f"hvacMode == Cool and current Cooler is {updated_device.states['hvacCoolerIsOn']}")
                             if updated_device.states["hvacCoolerIsOn"] == False:
                                 self.device_list_internal[checkindex]["accessory"].char_current_heat_cool.set_value(0)
                             else:
                                 self.device_list_internal[checkindex]["accessory"].char_current_heat_cool.set_value(2)  #cooling
-                        elif updated_device.hvacMode == indigo.kHvacMode.HeatCool:
+                        elif base_mode == indigo.kHvacMode.HeatCool:
                             ## set targettemp to setpointHeat
                             if self.debug2:
                                 self.logger.debug(f"hvacMode == HeatCool and current Cooler is {updated_device.states['hvacCoolerIsOn']}, and Heater is {updated_device.states['hvacHeaterIsOn']}")
@@ -3556,7 +3623,12 @@ class Plugin(indigo.PluginBase):
                         self.logger.debug("Blind/Window: Defaulting to onOffState Check: NewState of Device:{} & State: {} ".format(updated_device.name, newstate))
                     self.device_list_internal[checkindex]["accessory"].set_covering_state(None, updated_device.states["onOffState"])
 
-        if str(updateddevice_subtype) in ("HueLightBulb", "LightBulb", "ColorTempLightBulb"):
+        if str(updateddevice_subtype) == "WhiteTempLightBulb":
+            ## tunable white, no colour: colour temperature only
+            white = HKutils.convert_to_float(updated_device.states.get("whiteTemperature")) or 0
+            if white > 0 and updated_device.states.get("whiteTemperature") != original_device.states.get("whiteTemperature"):
+                self.device_list_internal[checkindex]["accessory"].char_color_temp.set_value(HKutils.color_temperature_kelvin_to_mired(white))
+        if str(updateddevice_subtype) in ("HueLightBulb", "LightBulb", "ColorTempLightBulb", "WhiteTempLightBulb"):
             if "brightnessLevel" in updated_device.states:
                 if updated_device.states['brightnessLevel'] != original_device.states['brightnessLevel']:
                     brightness = updated_device.states["brightnessLevel"]
@@ -3586,7 +3658,7 @@ class Plugin(indigo.PluginBase):
                     elif "whiteTemperature" in updated_device.states:
                         if updated_device.supportsWhiteTemperature:
                         ## add check for whiteTemp supported - although won't be picked up by Hue...
-                            if updated_device.states["whiteTemperature"] != original_device.states["whiteTemperature"]:
+                            if updated_device.states["whiteTemperature"] != original_device.states["whiteTemperature"] and (HKutils.convert_to_float(updated_device.states["whiteTemperature"]) or 0) > 0:   ## 0 = not reported (divided by zero)
                                 ## colortemp changed.
                                 mired = HKutils.color_temperature_kelvin_to_mired(updated_device.states["whiteTemperature"])
                                 if self.debug2:
@@ -3685,7 +3757,7 @@ class Plugin(indigo.PluginBase):
                     valuetoSet["TargetHeatingCoolingState"] = wanted
                     accessoryself.char_target_heat_cool.set_value(wanted)
                 if hasattr(indigodevice, "hvacMode"):
-                    currentMode = indigodevice.hvacMode
+                    currentMode = self._thermo_mode(indigodevice)   ## programmed modes count as their plain mode (HomeKit could change nothing in them)
                     newMode = currentMode
                     if heat_only and valuetoSet.get("TargetHeatingCoolingState") == 1 and currentMode not in (indigo.kHvacMode.Off, indigo.kHvacMode.Cool, indigo.kHvacMode.ProgramCool):
                         valuetoSet.pop("TargetHeatingCoolingState")   ## already heating (Heat, Auto or a program): leave its mode alone
@@ -3739,18 +3811,18 @@ class Plugin(indigo.PluginBase):
                             if heat_only:
                                 if self.debug5:
                                     self.logger.debug("Heat-only thermostat: setting HeatSetPoint to {}".format(target_temp))
-                                indigo.thermostat.setHeatSetpoint(accessoryself.indigodeviceid, value=target_temp)
+                                self._thermo_setpoint(accessoryself, indigodevice, "heat", target_temp, "target")
                             elif currentMode == indigo.kHvacMode.Off:
                                 ## ignore everything?
                                 pass
                             elif currentMode == indigo.kHvacMode.Cool:
                                 if self.debug5:
                                     self.logger.debug("Mode kHvac Cool setting CoolSetpoint to {}".format(target_temp))
-                                indigo.thermostat.setCoolSetpoint(accessoryself.indigodeviceid, value=target_temp)
+                                self._thermo_setpoint(accessoryself, indigodevice, "cool", target_temp, "target")
                             elif currentMode == indigo.kHvacMode.Heat:
                                 if self.debug5:
                                     self.logger.debug("Mode kHvac Heat setting HeatSetPoint to {}".format(target_temp))
-                                indigo.thermostat.setHeatSetpoint(accessoryself.indigodeviceid, value=target_temp)
+                                self._thermo_setpoint(accessoryself, indigodevice, "heat", target_temp, "target")
                         if newMode == indigo.kHvacMode.HeatCool:
                             if "CoolingThresholdTemperature" in valuetoSet:
                                 cooltarget = valuetoSet["CoolingThresholdTemperature"]
@@ -3758,14 +3830,14 @@ class Plugin(indigo.PluginBase):
                                     cooltarget = HKutils.celsius_to_fahrenheit(cooltarget)
                                 if self.debug5:
                                     self.logger.debug("Mode kHvac Auto, using CoolingThreshold Temp and setting CoolSetpoint to {}".format(cooltarget))
-                                indigo.thermostat.setCoolSetpoint(accessoryself.indigodeviceid, value=cooltarget)
+                                self._thermo_setpoint(accessoryself, indigodevice, "cool", cooltarget, "coolthresh")
                             if "HeatingThresholdTemperature" in valuetoSet:
                                 heattarget = valuetoSet["HeatingThresholdTemperature"]
                                 if unit:  ## if F select will need to convert
                                     heattarget = HKutils.celsius_to_fahrenheit(heattarget)
                                 if self.debug5:
                                     self.logger.debug("Mode kHvac Auto, using HeatingThreshold Temp and setting HeatPoint to {}".format(heattarget))
-                                indigo.thermostat.setHeatSetpoint(accessoryself.indigodeviceid, value=heattarget)
+                                self._thermo_setpoint(accessoryself, indigodevice, "heat", heattarget, "heatthresh")
 
             elif statetoReturn == "lockState":
                 if "onOffState" in indigodevice.states:
@@ -4240,25 +4312,18 @@ class Plugin(indigo.PluginBase):
             elif statetoGet == "Thermostat_target_temp":
                 if getattr(accessoryself, "heat_only", False) and 'setpointHeat' in indigodevice.states:
                     return indigodevice.states['setpointHeat']   ## heat-only: the heat setpoint is the target, whatever the mode
-                if "hvacOperationModeIsAuto" in indigodevice.states:
-                    if indigodevice.states["hvacOperationModeIsAuto"]:
-                        if self.debug4:
-                            self.logger.debug("hvacOperationMode Auto Thermostat.")
-                        temp1 = indigodevice.states['setpointCool']
-                        temp2 = indigodevice.states['setpointHeat']
-                        temptosend = (HKutils.convert_to_float(temp1)+HKutils.convert_to_float(temp2) ) / 2
-                        if self.debug4:
-                            self.logger.debug("Updating Mode Auto: Target Temperature to {}".format(temptosend))
-                        return temptosend
-                    if indigodevice.displayStateImageSel == indigo.kStateImageSel.HvacCoolMode or indigodevice.displayStateImageSel == indigo.kStateImageSel.HvacCooling:
-                        # setpointCool
-                        if 'setpointCool' in indigodevice.states:
-                            temptosend = indigodevice.states['setpointCool']
-                            return temptosend
-                    elif indigodevice.displayStateImageSel == indigo.kStateImageSel.HvacHeatMode or indigodevice.displayStateImageSel == indigo.kStateImageSel.HvacHeating:
-                        if 'setpointHeat' in indigodevice.states:
-                            temptosend = indigodevice.states['setpointHeat']
-                            return temptosend
+                mode = self._thermo_mode(indigodevice)   ## programmed modes count as their plain mode
+                if mode == indigo.kHvacMode.HeatCool and 'setpointCool' in indigodevice.states and 'setpointHeat' in indigodevice.states:
+                    temptosend = (HKutils.convert_to_float(indigodevice.states['setpointCool']) + HKutils.convert_to_float(indigodevice.states['setpointHeat'])) / 2
+                    if self.debug4:
+                        self.logger.debug("Updating Mode Auto: Target Temperature to {}".format(temptosend))
+                    return temptosend
+                if mode == indigo.kHvacMode.Cool and 'setpointCool' in indigodevice.states:
+                    return indigodevice.states['setpointCool']
+                if mode == indigo.kHvacMode.Heat and 'setpointHeat' in indigodevice.states:
+                    return indigodevice.states['setpointHeat']
+                ## Off (or no setpoints): keep the last target. Returning nothing showed 0, below HomeKit's minimum
+                return None
             elif statetoGet == "Thermostat_heatthresh_temp":
                 if 'setpointHeat' in indigodevice.states:
 
@@ -4273,69 +4338,20 @@ class Plugin(indigo.PluginBase):
                         self.logger.debug("Cool Thresh Temp Temperature to {}".format(temptosend))
                     return temptosend
 
-            elif statetoGet in ("Thermostat_targetState",):
-                if "hvacOperationModeIsAuto" in indigodevice.states:
-                    if statetoGet == "Thermostat_targetState":
-                        if indigodevice.states["hvacOperationModeIsAuto"]:
-                            if self.debug4:
-                                self.logger.debug("hvacOperationMode Auto Thermostat.  Returning 3")
-                            return 3  ## 3 = Auto
-                if "hvacOperationModeIsCool" in indigodevice.states:
-                    if indigodevice.states["hvacOperationModeIsCool"]:
-                        if self.debug4:
-                            self.logger.debug("hvacOperationMode Cool Thermostat.  Returning 2")
-                        return 2  ## 3 = Auto
-                if "hvacOperationModeIsHeat" in indigodevice.states:
-                    if indigodevice.states["hvacOperationModeIsHeat"]:
-                        if self.debug4:
-                            self.logger.debug("hvacOperationMode Heat.  Returning 1")
-                        return 1  ## 3 = Auto
-                if "hvacOperationModeIsOff" in indigodevice.states:
-                    if indigodevice.states["hvacOperationModeIsOff"]:
-                        if self.debug4:
-                            self.logger.debug("hvacOperationMode OFF Thermostat.  Returning 0")
-                        return 0  ## 3 = Auto
-
-            elif statetoGet in ("Thermostat_currentState"):
-                if "hvacOperationModeIsOff" in indigodevice.states:
-                    if indigodevice.states["hvacOperationModeIsOff"]:
-                        if self.debug4:
-                            self.logger.debug(f"Getter: hvacMode == Off, returning 0")
-                        return 0
-                if "hvacOperationModeIsAuto" in indigodevice.states:
-                    if indigodevice.states["hvacOperationModeIsAuto"]:
-                        if self.debug4:
-                            self.logger.debug("Getter: hvacOperationMode Auto Thermostat.  Checking Fans")
-                        if "hvacCoolerIsOn" in indigodevice.states:
-                            if indigodevice.states["hvacCoolerIsOn"] == True:
-                                return 2
-                        if "hvacHeaterIsOn" in indigodevice.states:
-                            if indigodevice.states["hvacHeaterIsOn"] == True:
-                                return 1 # cooling
-                            else:
-                                return 0 # idle
-                if "hvacOperationModeIsHeat" in indigodevice.states:
-                    if indigodevice.states["hvacOperationModeIsHeat"]:
-                        if self.debug4:
-                            self.logger.debug(f"Getter: hvacMode == Heat and current Heater is {indigodevice.states['hvacHeaterIsOn']}")
-                        if 'hvacHeaterIsOn' in indigodevice.states:
-                            if indigodevice.states["hvacHeaterIsOn"] == False:
-                                return 0
-                            else:
-                                return 1
-                        else:
-                            return 0
-                if "hvacOperationModeIsCool" in indigodevice.states:
-                    if indigodevice.states["hvacOperationModeIsCool"]:
-                        if self.debug4:
-                            self.logger.debug(f"Getter: hvacMode == Cool and current Cooler is {indigodevice.states['hvacCoolerIsOn']}")
-                        if 'hvacCoolerIsOn' in indigodevice.states:
-                            if indigodevice.states["hvacCoolerIsOn"] == False:
-                                return 0
-                            else:
-                                return 2
-                        else:
-                            return 0
+            elif statetoGet == "Thermostat_targetState":
+                ## programmed modes count as their plain mode (they returned nothing)
+                return {"Off": 0, "Heat": 1, "Cool": 2, "HeatCool": 3}[self._hc_mode_name(indigodevice)]
+            elif statetoGet == "Thermostat_currentState":
+                mode = self._hc_mode_name(indigodevice)
+                heating = bool(indigodevice.states.get("hvacHeaterIsOn", False))
+                cooling = bool(indigodevice.states.get("hvacCoolerIsOn", False))
+                if self.debug4:
+                    self.logger.debug(f"Getter: mode {mode}, heater on {heating}, cooler on {cooling}")
+                if mode in ("Cool", "HeatCool") and cooling:
+                    return 2
+                if mode in ("Heat", "HeatCool") and heating:
+                    return 1
+                return 0
 
         except:
             self.logger.exception("Plugin Getter Exception")

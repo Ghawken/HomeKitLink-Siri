@@ -58,6 +58,31 @@
         <Name>Check or Update Camera Streams for Compatibility</Name>
         <CallbackMethod>Menu_runffprobe</CallbackMethod>
     </MenuItem>
+    <MenuItem id="adaptiveResetOffsets">
+        <Name>Reset Adaptive Lighting Offsets</Name>
+        <ConfigUI>
+            <Field id="adaptiveDevice" type="menu">
+                <Label>Adaptive Lighting:</Label>
+                <List class="indigo.devices" filter="self.hkAdaptive"/>
+                <CallbackMethod>adaptive_list_refresh</CallbackMethod>
+            </Field>
+            <Field id="offsetLight" type="menu" defaultValue="all">
+                <Label>Light:</Label>
+                <List class="self" method="adaptive_offset_light_list" dynamicReload="true"/>
+            </Field>
+            <Field id="resetOffsetButton" type="button">
+                <Label>Do:</Label>
+                <Title>Reset Offset</Title>
+                <CallbackMethod>menu_adaptiveResetOffsets</CallbackMethod>
+            </Field>
+            <Field id="resetOffsetLabel" type="label" fontSize="small" fontColor="blue" alignWithControl="true">
+                <Label>The light follows Home's schedule as is again (lights that are on change at once).</Label>
+            </Field>
+            <Field id="resetOffsetMore" type="label" fontSize="small" fontColor="darkgray" alignWithControl="true">
+                <Label>A light's offset is saved when its colour temperature is changed by hand, with "Keep a manual colour temperature change as an offset" ticked in its Adaptive Lighting device. It's always applied until reset here.</Label>
+            </Field>
+        </ConfigUI>
+    </MenuItem>
     <MenuItem id="hksvReadiness">
         <Name>HKSV Readiness: Check Cameras and CPU Cost</Name>
         <CallbackMethod>Menu_hksv_readiness</CallbackMethod>

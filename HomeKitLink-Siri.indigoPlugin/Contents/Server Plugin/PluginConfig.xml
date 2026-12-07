@@ -72,6 +72,10 @@
         <Label/>
         <Description>12. Debug HomeKit Secure Video (HKSV Recorder cameras)</Description>
     </Field>
+    <Field id="debugAdaptive" type="checkbox" tooltip="Enabling shows Adaptive Lighting detail in the Indigo log: Home's schedules (every point), Home's reads and writes, and each light's colour temperature every minute.">
+        <Label/>
+        <Description>13. Debug Adaptive Lighting</Description>
+    </Field>
     <Field id="debugDeviceid" type="menu" defaultValue="-3" alwaysUseInDialogHeightCalc="true" fontColor="orange">
         <Label>Debug Device:</Label>
         <List class="self" method="debug_device_generator" dynamicReload="true"/>

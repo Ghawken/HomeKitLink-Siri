@@ -120,6 +120,17 @@ def temperature_to_homekit(temperature: float | int, unit: str) -> float:
     """Convert temperature to Celsius for HomeKit."""
     return round(convert(temperature, unit, TEMP_CELSIUS), 1)
 
+def indigo_humidity(dev):
+    """A thermostat's humidity (average of its humidity sensors, 0-100), or None if it has none. Readings of
+    0 are left out: indoor humidity is never 0, and some plugins report 0 for none (e.g. Actron Que zones)."""
+    try:
+        if not getattr(dev, "humiditySensorCount", 0):
+            return None
+        values = [float(v) for v in (getattr(dev, "humidities", None) or []) if v is not None and float(v) > 0]
+        return min(100.0, sum(values) / len(values)) if values else None
+    except Exception:
+        return None
+
 TEMP_STEPS = ("0.5", "1")
 
 def temp_step(props) -> dict:

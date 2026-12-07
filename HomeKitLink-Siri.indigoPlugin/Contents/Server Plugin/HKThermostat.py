@@ -134,6 +134,10 @@ class Thermostat(HomeAccessory):
 
             if not self.heat_only:
                 self.chars.extend(    ( CHAR_COOLING_THRESHOLD_TEMPERATURE, CHAR_HEATING_THRESHOLD_TEMPERATURE)      )
+            ## Current humidity, if the thermostat has humidity sensors (as HA does)
+            humidity = HKutils.indigo_humidity(indigodevice)
+            if humidity is not None:
+                self.chars.append("CurrentRelativeHumidity")
             logger.debug("Thermostat Device using Chars: {}".format(self.chars))
             serv_thermostat = self.add_preload_service('Thermostat', self.chars)
 
@@ -149,6 +153,7 @@ class Thermostat(HomeAccessory):
                 self.char_current_heat_cool = serv_thermostat.configure_char( 'CurrentHeatingCoolingState', value= 0, getter_callback=self.get_currentState )
                 self.char_target_heat_cool = serv_thermostat.configure_char( "TargetHeatingCoolingState", value= 0, getter_callback = self.get_targetState )
             self.char_current_temp = serv_thermostat.configure_char("CurrentTemperature", getter_callback=self.get_temp )
+            self.char_humidity = serv_thermostat.configure_char("CurrentRelativeHumidity", value=humidity) if humidity is not None else None
 
             '''
                "TargetTemperature": {
@@ -267,6 +272,10 @@ class Thermostat(HomeAccessory):
                 elif type == "setpointHeat":
                     self.char_heating_thresh_temp.set_value(self._temperature_to_homekit(temperature))
 
+    def set_humidity(self, humidity):
+        if getattr(self, "char_humidity", None) is not None and humidity is not None:
+            self.char_humidity.set_value(humidity)
+
     def update_all_temperatures(self):
         logger.debug("update_all_temperatures called by plugin")
         indigodevice = indigo.devices[self.indigodeviceid]
@@ -319,7 +328,7 @@ class Thermostat(HomeAccessory):
                 logger.debug("Current Target Temp State:{}".format(value))
             if isinstance(value, (int,float)):
                 return self._temperature_to_homekit(value)
-            return 0
+            return self.char_target_temp.value   ## Off or unknown: keep the last target (0 is below HomeKit's minimum)
         except:
             logger.exception("Exception in get target temp")
 
@@ -460,6 +469,11 @@ class HeaterCooler(HomeAccessory):
                 CHAR_HEATING_THRESHOLD_TEMPERATURE, value=values.get(CHAR_HEATING_THRESHOLD_TEMPERATURE, 20),
                 properties={PROP_MIN_VALUE: limits.get("heat_min", 0), PROP_MAX_VALUE: limits.get("heat_max", 30), **step})
         serv.configure_char("TemperatureDisplayUnits", value=limits.get("display_units", 0))
+        if "CurrentRelativeHumidity" in values:
+            ## Humidity: a linked Humidity Sensor, as HA does (the air conditioner tile has no humidity of its own)
+            serv_humidity = self.add_preload_service("HumiditySensor")
+            serv.add_linked_service(serv_humidity)
+            self.chars["CurrentRelativeHumidity"] = serv_humidity.configure_char("CurrentRelativeHumidity", value=values["CurrentRelativeHumidity"])
         serv.setter_callback = self._set_chars
 
     async def run(self):

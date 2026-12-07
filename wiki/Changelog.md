@@ -6,6 +6,21 @@ Complete version history for HomeKitLink Siri.
 
 ---
 
+## 0.8.80 — 2026-12-07
+
+### ✨ New
+- **HomeKitLink Adaptive Lighting** (new device): the Home app's Adaptive Lighting for Indigo lights. Choose lights in one device: those in HomeKit with colour temperature get Home's Adaptive Lighting switch, and Home's daily schedule (decoded as Homebridge does) is applied by HomeKitLink. **Show lights not in HomeKit** applies it to your other Indigo lights too, including warm/cool white lights (e.g. Aeotec RGBW), while a light in HomeKit has it on. Only lights that are on change, when they've moved by the Minimum change (50 K); dimming follows Home's warmer-when-dimmer adjustment. A colour (or colour temperature) set elsewhere pauses that light until it's turned off. Settings: Warmest/Coolest, Offset for all lights, Brightness adjustment, Minimum change, warm/cool white temperatures. Optional: a manual colour temperature change is saved as the light's own offset and always applied (Plugins menu: **Reset Adaptive Lighting Offsets**). Actions: **Pause** (until Resume) and **Resume**. Schedules, pauses and offsets survive restarts. Startup information shows a summary; **Plugin Config: 13. Debug Adaptive Lighting** logs every step → [Wiki → HomeKitLink Devices](https://github.com/Ghawken/HomeKitLink-Siri/wiki/HomeKitLink-Devices#homekitlink-adaptive-lighting-v0880)
+- **No Response for devices disabled or in error**: a published device that's disabled in Indigo, or has an error, shows No Response in the Home app (as Home Assistant does) until it's back. Not cameras: a camera plugin's brief error doesn't interrupt live view or HKSV
+- **Thermostat and Heater-Cooler: current humidity** from the thermostat's humidity sensors (readings of 0 count as none, e.g. Actron Que zones). The Heater-Cooler gets a linked humidity sensor
+- **Thermostat: targets kept within the device's Min/Max setpoint states**, as the Heater-Cooler already did; HomeKit shows where a clamped target landed
+- **Tunable white lights** (colour temperature, no colour) get colour temperature in the Home app: they were plain dimmers
+
+### 🐛 Fix
+- **Thermostat program modes**: in ProgramHeat, ProgramCool or ProgramHeatCool HomeKit couldn't read the mode, change it, turn the thermostat off or set its target. They now count as Heat, Cool and Auto
+- **Thermostat off**: the target read as 0 °C (below HomeKit's minimum); it keeps the last target
+- **Blinds, windows and doors on an on/off device**: a position between open and closed (e.g. 40%) did nothing and the Home app kept waiting. It goes to the nearer end (50% or more opens), as Home Assistant does
+- **Lights**: a light reporting a white temperature of 0 no longer stops its update with an error
+
 ## 0.8.74 — 2026-12-07
 
 ### ✨ New

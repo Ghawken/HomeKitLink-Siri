@@ -16,8 +16,10 @@ HKLS automatically detects the correct subtype:
 
 | Subtype | Triggered by |
 |---|---|
-| **Colour bulb** | Device supports RGB / Hue |
-| **Colour temperature bulb** | Device supports colour temperature |
+| **Colour bulb** | Device supports RGB / Hue (with colour temperature too if it has it) |
+| **Tunable white bulb** (v0.8.80+) | Device supports colour temperature but not colour: brightness and colour temperature, no colour wheel |
+
+> **Adaptive Lighting** (v0.8.80+): lights with colour temperature can follow the Home app's Adaptive Lighting, and other Indigo lights can follow it too. See [HomeKitLink Devices → Adaptive Lighting](HomeKitLink-Devices#homekitlink-adaptive-lighting-v0880).
 | **Dimmable bulb** | Device is a dimmer |
 | **Switch bulb** | Simple on/off only |
 
@@ -112,6 +114,8 @@ All sensor types automatically expose a battery level characteristic. Configure 
 
 Supports both on/off devices (open/closed) and dimmer devices (position 0–100%).
 
+An on/off device can only be open or closed: a position between (e.g. dragging to 40%) goes to the nearer end, 50% or more opens (v0.8.80+; before, it did nothing and the Home app kept waiting).
+
 **Inversion options** (configurable per device):
 - **Reverse open/close logic** — treat On as Closed, or On as Open
 - **Reverse position** — treat 20% as 80% open (or vice versa)
@@ -130,6 +134,11 @@ Largely supported. Supports:
 - Heating / Cooling / Auto / Off modes
 - Setpoint heat and cool managed independently when mode changes
 - Temperature unit conversion (plugin converts non-Celsius devices for HomeKit)
+- **Program modes** (ProgramHeat, ProgramCool, ProgramHeatCool) show as Heat, Cool or Auto, and HomeKit can change the mode, turn it off and set the target in them (v0.8.80+)
+- **Current humidity**, if the thermostat has a humidity sensor (v0.8.80+). On the Heater-Cooler it's a linked humidity sensor, as the air conditioner tile has no humidity of its own
+- **Target limits**: a target is kept within the device's MinHeatSetpoint / MaxHeatSetpoint / MinCoolSetpoint / MaxCoolSetpoint states if it has them, as the Heater-Cooler does (v0.8.80+)
+
+**No Response** (v0.8.80+, every type except cameras): a device that's disabled in Indigo, or in error, shows **No Response** in the Home app, as Home Assistant does, until it's back.
 
 ### Heat only (v0.8.47+)
 
