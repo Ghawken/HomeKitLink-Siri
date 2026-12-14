@@ -6,6 +6,11 @@ Complete version history for HomeKitLink Siri.
 
 ---
 
+## 0.8.83 — 2026-12-14
+
+### ✨ New
+- **Adaptive Lighting: Warm end and Cool end adjustments (K)**: reshape Home's curve instead of moving all of it. The warmest point of Home's day (night) gets all of Warm end, the coolest (midday) all of Cool end, and times between a blend, following Home's schedule through the seasons. E.g. Warm end -300 makes nights warmer and leaves midday as it is. Added together with Offset for all lights and a light's own offset, then kept within Warmest and Coolest; shown in debug 13 and the startup summary
+
 ## 0.8.82 — 2026-12-07
 
 ### 🔧 Changed

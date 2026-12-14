@@ -128,6 +128,7 @@ The log confirms it: `Hue Lamp Upstairs Shelf: Adaptive Lighting turned on by Ho
 |---|---|---|
 | **Warmest / Coolest (K)** | 2000 / 6500 | Limits for every light |
 | **Offset for all lights (K)** | 0 | Added to Home's schedule for every light in the device, e.g. -300 = warmer all day |
+| **Warm end (K)** / **Cool end (K)** | 0 | Reshape the curve rather than move it: the warmest point of Home's day (night) gets all of Warm end, the coolest (midday) all of Cool end, times between a blend. E.g. Warm end -300 = warmer nights, midday unchanged |
 | **Brightness** | ticked | Warmer when dimmer, as Home's schedule asks |
 | **Minimum change (K)** | 50 | Only send when a light's colour temperature moves this much |
 | **Warm/cool white: warm / cool (K)** | 2700 / 6500 | The colour temperatures of a warm/cool white light's two whites |

@@ -283,6 +283,23 @@ def curve_table(tr):
     return "\n".join(lines)
 
 
+def curve_range(tr, brightness):
+    """(warmest K, coolest K) of the whole schedule at a brightness (%): the ends the Warm/Cool end adjustments apply at."""
+    multiplier = max(tr["min_brightness"], min(tr["max_brightness"], brightness or 0))
+    mireds = [e["mired"] + e["factor"] * multiplier for e in tr["curve"]]
+    return kelvin(max(mireds)), kelvin(min(mireds))
+
+
+def end_adjustment(home_k, warm_k, cool_k, warm_end, cool_end):
+    """K added for where Home's colour sits in its day: all of Warm end at the warmest point, all of Cool end at the
+    coolest, blended in between."""
+    if not (warm_end or cool_end):
+        return 0
+    share = (home_k - warm_k) / (cool_k - warm_k) if cool_k > warm_k else 0.5
+    share = max(0.0, min(1.0, share))
+    return int(round(warm_end * (1 - share) + cool_end * share))
+
+
 def kelvin(mired):
     return int(round(1000000 / mired)) if mired else 0
 
@@ -324,8 +341,13 @@ def startup_summary(pref_folder):
                 schedules += 1
         except Exception:
             pass
-    shifts = ["{} {:+d} K".format(dev.name, AdaptiveLighting.settings(dev)["shift"]) for dev in devices
-              if dev.enabled and AdaptiveLighting.settings(dev)["shift"]]
+    shifts = []
+    for dev in devices:
+        s = AdaptiveLighting.settings(dev)
+        parts = [label.format(s[key]) for key, label in (("shift", "{:+d} K"), ("warm_end", "warm end {:+d} K"),
+                                                          ("cool_end", "cool end {:+d} K")) if s[key]]
+        if dev.enabled and parts:
+            shifts.append("{} {}".format(dev.name, " ".join(parts)))
     return "{} device{} ({} enabled), {} light{} ({} in HomeKit, {} on in Home){}{}{}".format(
         len(devices), "" if len(devices) == 1 else "s", sum(1 for d in devices if d.enabled), len(lights),
         "" if len(lights) == 1 else "s", in_home, schedules,
@@ -501,7 +523,7 @@ class AdaptiveLighting:
         if "offsetSummary" in values:
             del values["offsetSummary"]   ## shown only, not a setting
         chosen = [int(x) for x in (values.get("lights") or []) if str(x).isdigit()]
-        for key, low, high in (("warmest", 1500, 10000), ("coolest", 1500, 10000), ("shift", -3000, 3000),
+        for key, low, high in (("warmest", 1500, 10000), ("coolest", 1500, 10000), ("shift", -3000, 3000), ("warmEnd", -3000, 3000), ("coolEnd", -3000, 3000),
                                ("minChange", 1, 2000), ("twoWhiteWarm", 1500, 10000), ("twoWhiteCool", 1500, 10000)):
             try:
                 if not low <= float(values.get(key, 0) or 0) <= high:
@@ -627,6 +649,7 @@ class AdaptiveLighting:
             except (TypeError, ValueError):
                 return default
         return {"warmest": num("warmest", 2000), "coolest": num("coolest", 6500), "shift": num("shift", 0),
+                "warm_end": num("warmEnd", 0), "cool_end": num("coolEnd", 0),
                 "min_change": max(1, num("minChange", 50)), "use_brightness": bool(props.get("useBrightness", True)),
                 "two_warm": num("twoWhiteWarm", 2700), "two_cool": num("twoWhiteCool", 6500)}
 
@@ -642,12 +665,16 @@ class AdaptiveLighting:
 
     @staticmethod
     def _target(tr, brightness, s, offset=0):
-        """(Home's K, K to send) for a brightness (and a light's offset), or (None, None) past the schedule's end."""
-        mired = curve_mired(tr, brightness if s["use_brightness"] else tr["max_brightness"])
+        """(Home's K, K to send, Warm/Cool end adjustment, K before Warmest/Coolest) for a brightness (and a light's
+        offset), or Nones past the schedule's end."""
+        level = brightness if s["use_brightness"] else tr["max_brightness"]
+        mired = curve_mired(tr, level)
         if not mired:
-            return None, None
+            return None, None, 0, None
         home_k = kelvin(mired)
-        return home_k, max(s["warmest"], min(s["coolest"], home_k + s["shift"] + offset))
+        ends = end_adjustment(home_k, *curve_range(tr, level), s["warm_end"], s["cool_end"])
+        wanted = home_k + s["shift"] + ends + offset
+        return home_k, max(s["warmest"], min(s["coolest"], wanted)), ends, wanted
 
     @staticmethod
     def _two_white(k, s):
@@ -728,22 +755,23 @@ class AdaptiveLighting:
                         off.append(light.name)
                     continue
                 offset = self.light_offset(light)
-                home_k, k = self._target(tr, light.brightness, s, offset)
+                home_k, k, ends, wanted = self._target(tr, light.brightness, s, offset)
                 if k is None:
                     if not quiet:
                         _dbg("%s: Home's schedule has ended - not changed", light.name)
                     continue
-                shown = shown or self._target(tr, tr["max_brightness"], s)
+                shown = shown or self._target(tr, tr["max_brightness"], s)[:2]
                 last = self.sent.get(light_id)
                 if light_id not in force and last and abs(k - last[0]) < s["min_change"]:
                     if not quiet:
                         _dbg("%s: %d K (Home %d K at %d%%) is within %d K of the last sent %d K - not sent",
                              light.name, k, home_k, light.brightness, s["min_change"], last[0])
                     continue
-                self._send(light, k, s, "Home {} K at {}% brightness{}{}{}".format(
+                self._send(light, k, s, "Home {} K at {}% brightness{}{}{}{}".format(
                     home_k, light.brightness, ", offset for all lights {:+d} K".format(s["shift"]) if s["shift"] else "",
+                    ", warm/cool end {:+d} K".format(ends) if ends else "",
                     ", light's offset {:+d} K".format(offset) if offset else "",
-                    ", limited" if k != home_k + s["shift"] + offset else ""))
+                    ", limited" if k != wanted else ""))
                 sent_any = True
             if off:
                 _dbg("Off - not changed: %s", ", ".join(off))

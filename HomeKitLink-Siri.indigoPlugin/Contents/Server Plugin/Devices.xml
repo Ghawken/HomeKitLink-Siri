@@ -753,6 +753,15 @@ Saving restarts the camera's bridge to add the recording services. Disabling thi
 			<Field id="shiftNote" type="label" fontSize="small" fontColor="darkgray" alignWithControl="true">
 				<Label>Added to Home's schedule for every light here (e.g. -300 = warmer), then kept within Warmest and Coolest. A light's own offset (below) is added on top.</Label>
 			</Field>
+			<Field id="warmEnd" type="textfield" defaultValue="0">
+				<Label>Warm end (K):</Label>
+			</Field>
+			<Field id="coolEnd" type="textfield" defaultValue="0">
+				<Label>Cool end (K):</Label>
+			</Field>
+			<Field id="endsNote" type="label" fontSize="small" fontColor="darkgray" alignWithControl="true">
+				<Label>Reshape the curve instead of moving all of it. The warmest point of Home's day (night) gets all of Warm end, the coolest (midday) all of Cool end, and the times between a blend. E.g. Warm end -300 makes nights warmer and leaves midday as it is. 0 leaves that end alone. Added together with the offset above.</Label>
+			</Field>
 			<Field id="useBrightness" type="checkbox" defaultValue="true">
 				<Label>Brightness:</Label>
 				<Description>Warmer when dimmer (Home's schedule)</Description>
