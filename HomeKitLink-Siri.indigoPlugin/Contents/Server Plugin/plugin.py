@@ -4768,6 +4768,77 @@ class Plugin(indigo.PluginBase):
     def action_hklinkProtocolVersion(self, action):
         return self.HKLINK_EXTERNAL_PROTOCOL_VERSION
 
+    BRIDGE_ACCESSORY_LIMIT = 149   ## HomeKit allows 150 accessories on a bridge, the bridge itself one of them
+
+    def action_publishActionGroups(self, action, dev=None, callerWaitingForResult=None):
+        """Scripts only (hidden): publish action groups to a bridge as switches, as Save in the publish dialog does,
+        then restart that bridge once. props: actionGroups (ids or names), bridge (the bridge device's id or name).
+        Already published ones are skipped (left as they are, wherever they are), and nothing is published past the
+        bridge's accessory limit. Returns {"published": [ids], "skipped": [ids], "errors": [messages]}; names go to the log."""
+        result = {"published": [], "skipped": [], "errors": []}
+        names = {"published": [], "skipped": []}
+        props = action.props
+        bridge_ref = str(props.get("bridge", "") or "").strip()
+        bridge_dev = None
+        for bdev in indigo.devices.iter("self.homeKitBridgeDevice"):
+            if bridge_ref in (str(bdev.id), bdev.name):
+                bridge_dev = bdev
+                break
+        if bridge_dev is None:
+            result["errors"].append("no HomeKitLink bridge '{}'".format(bridge_ref))
+            self.logger.warning("Publish Action Groups: no HomeKitLink bridge '{}' (give the bridge device's name or id). Nothing was published".format(bridge_ref))
+            return result
+        try:
+            uid = int(bridge_dev.pluginProps.get("bridgeUniqueID", 0))
+        except (TypeError, ValueError):
+            uid = 0
+        if not uid:
+            result["errors"].append("bridge '{}' has no bridge ID yet".format(bridge_dev.name))
+            self.logger.warning("Publish Action Groups: bridge '{}' has no bridge ID yet (start it once). Nothing was published".format(bridge_dev.name))
+            return result
+
+        refs = props.get("actionGroups", [])
+        if isinstance(refs, (str, int)):
+            refs = [refs]
+        room = self.BRIDGE_ACCESSORY_LIMIT - len(self._published_on(uid))
+        for ref in list(refs or []):
+            try:
+                ag = indigo.actionGroups[int(ref)] if str(ref).strip().isdigit() else indigo.actionGroups[str(ref)]
+            except (KeyError, ValueError, TypeError):
+                result["errors"].append("no action group '{}'".format(ref))
+                continue
+            ag_props = dict(ag.pluginProps)
+            if ag_props.get("HomeKit_publishDevice", False):
+                result["skipped"].append(ag.id)
+                names["skipped"].append(ag.name)
+                continue
+            if room <= 0:
+                result["errors"].append("'{}': bridge '{}' is full ({} accessories)".format(ag.name, bridge_dev.name, self.BRIDGE_ACCESSORY_LIMIT))
+                continue
+            try:
+                ag_props["homekit-name"] = HKutils.cleanup_name_for_homekit(ag.name)
+                ag_props["HomeKit_deviceSubtype"] = "Switch"
+                ag_props["HomeKit_bridgeUniqueID"] = uid
+                self._publish_identity(ag, ag_props)   ## published before: a new identity, as Save does
+                ag_props["HomeKit_publishDevice"] = True
+                ag.replacePluginPropsOnServer(indigo.Dict(self._prune_publish_props(ag_props, "Switch")))
+                self.device_list.add(ag.id)
+                result["published"].append(ag.id)
+                names["published"].append(ag.name)
+                room -= 1
+            except Exception as exc:
+                self.logger.debug("Publish Action Groups: '{}'".format(ag.name), exc_info=True)
+                result["errors"].append("'{}': {}".format(ag.name, exc))
+
+        self.logger.info("Publish Action Groups to '{}': published {}{}{}".format(
+            bridge_dev.name, ", ".join(names["published"]) or "none",
+            "; already published (left as they are): " + ", ".join(names["skipped"]) if names["skipped"] else "",
+            "; not published: " + "; ".join(result["errors"]) if result["errors"] else ""))
+        if result["published"]:
+            if not self._restart_bridge(bridge_dev, self._bridge_for_uid(uid)[1], "for the newly published action groups"):
+                self.logger.info("Publish Action Groups: bridge '{}' isn't running: they're added when it starts".format(bridge_dev.name))
+        return result
+
     ### callbacks from device selection menus
     def action_triggerHomeKitDevice(self, action):
         try:

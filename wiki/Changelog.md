@@ -6,6 +6,11 @@ Complete version history for HomeKitLink Siri.
 
 ---
 
+## 0.8.84 — 2026-12-19
+
+### ✨ New
+- **Publish Action Groups from a script**: a hidden action, `publishActionGroups`, publishes a list of Action Groups (ids or names) to a bridge as switches you can only turn on, e.g. a "Siri Commands" folder for voice control. Already published ones are skipped, nothing is published past the bridge's 150-accessory limit, and the bridge restarts once, only if something was published. Returns the published and skipped ids and any errors. Example in [Advanced Configuration](Advanced-Configuration#publishing-action-groups-from-a-script). Devices aren't included: their HomeKit type needs choosing in the dialog
+
 ## 0.8.83 — 2026-12-14
 
 ### ✨ New

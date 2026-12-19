@@ -5,6 +5,11 @@
         <Name>Get HomeKitLink External Protocol Version</Name>
         <CallbackMethod>action_hklinkProtocolVersion</CallbackMethod>
     </Action>
+        <!-- Hidden: for scripts. props actionGroups (ids or names) and bridge (bridge device name or id); see action_publishActionGroups -->
+        <Action id="publishActionGroups" uiPath="hidden">
+        <Name>Publish Action Groups</Name>
+        <CallbackMethod>action_publishActionGroups</CallbackMethod>
+    </Action>
         <Action id="triggerHomeKitDevice">
         <Name>Notify HomeKit Device</Name>
         <CallbackMethod>action_triggerHomeKitDevice</CallbackMethod>

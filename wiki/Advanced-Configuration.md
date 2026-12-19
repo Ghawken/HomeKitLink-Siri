@@ -133,6 +133,24 @@ With a Home Hub:
 
 ---
 
+## Publishing Action Groups from a Script
+
+For a folder of Action Groups (e.g. Siri commands), a script can publish them in one go instead of one at a time in the publish dialog. Each is published as a Switch you can only turn on, named as the Action Group, on the bridge you give. Ones already published are left as they are, nothing is published past the bridge's limit (150 accessories, the bridge itself one of them), and the bridge restarts once at the end.
+
+```python
+hkls = indigo.server.getPlugin("com.GlennNZ.indigoplugin.HomeKitLink-Siri")
+folder = indigo.actionGroups.folders["Siri Commands"]
+ids = [ag.id for ag in indigo.actionGroups if ag.folderId == folder.id]
+result = hkls.executeAction("publishActionGroups", props={"actionGroups": ids, "bridge": "My Bridge"}, waitUntilDone=True)
+indigo.server.log(str(result))
+```
+
+- `actionGroups`: Action Group ids or names
+- `bridge`: the HomeKitLink bridge device's name or id
+- Returns `published` and `skipped` (already published) as Action Group ids, and `errors` as messages; names are written to the Event Log
+
+Devices aren't publishable this way: a device's HomeKit type needs choosing in the dialog, and a wrong one can upset the whole Home.
+
 ## mDNS Useful External Tools
 
 | Tool | Platform | Use |
